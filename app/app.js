@@ -71,6 +71,9 @@
   let sheetMode = null;       // 'detail' | 'quiz' | 'nearby'
   let quizTimer = null;
   let searchTimer = null;
+  let verifyQuestion = null;
+  let verifyAttempts = 0;
+  let verifyTurn = 0;
 
   let cam = { x: 0, y: 0, scale: 0.72 };
   let dragState = { active: false, startX: 0, startY: 0, moved: false };
@@ -817,13 +820,151 @@
     else { applyCamera(); }
   }
 
-  function toggleParentPreview() {
-    isParentPreview = !isParentPreview;
+  /* =========================================
+     家长验证：答对一道成人计算题后才能进入预览
+     ========================================= */
+  const VERIFY_PRICES = [500, 600, 700, 800, 900, 1000, 1200];
+  const VERIFY_DISCOUNTS = [
+    { zh: '七', pct: 70 }, { zh: '七五', pct: 75 }, { zh: '八', pct: 80 },
+    { zh: '八五', pct: 85 }, { zh: '九', pct: 90 }
+  ];
+  const VERIFY_CUTS = [20, 30, 40, 50];
+  const VERIFY_RATES = [
+    { dir: '降价', pct: 20, ans: 25 }, { dir: '降价', pct: 50, ans: 100 },
+    { dir: '涨价', pct: 25, ans: 20 }, { dir: '涨价', pct: 100, ans: 50 }
+  ];
+
+  function pickRandom(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function makeVerifyQuestion() {
+    // 两种题型轮流出题（折后满减 / 涨跌回本）；答错 3 次换题时会切到另一类
+    const useDiscount = verifyTurn % 2 === 0;
+    verifyTurn++;
+    if (useDiscount) {
+      const price = pickRandom(VERIFY_PRICES);
+      const d = pickRandom(VERIFY_DISCOUNTS);
+      const cut = pickRandom(VERIFY_CUTS);
+      const answer = price * d.pct / 100 - cut;
+      return {
+        kind: 'discount', unit: '元', answer,
+        text: `一件商品原价 ${price} 元，先打${d.zh}折，折后满 300 元再减 ${cut} 元。实际要付多少元？`
+      };
+    }
+    const r = pickRandom(VERIFY_RATES);
+    if (r.dir === '降价') {
+      return {
+        kind: 'rate', unit: '%', answer: r.ans,
+        text: `某件商品先降价 ${r.pct}%，现在要再涨价百分之多少才能回到原价？`
+      };
+    }
+    return {
+      kind: 'rate', unit: '%', answer: r.ans,
+      text: `某件商品先涨价 ${r.pct}%，现在要降价百分之多少才能回到原价？`
+    };
+  }
+
+  function showVerifyQuestion() {
+    document.getElementById('verify-question').textContent = verifyQuestion.text;
+    document.getElementById('verify-unit').textContent = verifyQuestion.unit;
+  }
+
+  function openParentVerify() {
+    verifyAttempts = 0;
+    verifyQuestion = makeVerifyQuestion();
+    showVerifyQuestion();
+    document.getElementById('verify-answer').value = '';
+    document.getElementById('verify-error').textContent = '';
+    document.getElementById('parent-verify-modal').classList.add('show');
+    setTimeout(() => {
+      const modal = document.getElementById('parent-verify-modal');
+      const input = document.getElementById('verify-answer');
+      if (modal && modal.classList.contains('show') && input) {
+        try { input.focus(); } catch (e) { /* 忽略 */ }
+      }
+    }, 60);
+  }
+
+  function closeParentVerify() {
+    document.getElementById('parent-verify-modal').classList.remove('show');
+    verifyQuestion = null;
+    verifyAttempts = 0;
+    const input = document.getElementById('verify-answer');
+    if (input) input.value = '';
+    const errorEl = document.getElementById('verify-error');
+    if (errorEl) errorEl.textContent = '';
+  }
+
+  function shakeVerifyCard() {
+    const card = document.getElementById('verify-card');
+    if (!card) return;
+    card.classList.remove('shake');
+    void card.offsetWidth; // 重置动画
+    card.classList.add('shake');
+    setTimeout(() => card.classList.remove('shake'), 380);
+  }
+
+  function submitParentVerify(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!verifyQuestion) return;
+    const input = document.getElementById('verify-answer');
+    const errorEl = document.getElementById('verify-error');
+    const raw = (input.value || '').trim();
+    if (!raw) {
+      errorEl.textContent = '请先填写答案';
+      shakeVerifyCard();
+      input.focus();
+      return;
+    }
+    // 兼容全角数字、千分位、以及随手输入的“元”“%”符号
+    const cleaned = raw
+      .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/．/g, '.')
+      .replace(/[,，\s元%％]/g, '');
+    const num = Number(cleaned);
+    if (!cleaned || !Number.isFinite(num)) {
+      errorEl.textContent = '请填写数字答案';
+      shakeVerifyCard();
+      input.focus();
+      return;
+    }
+    if (Math.abs(num - verifyQuestion.answer) < 1e-9) {
+      closeParentVerify();
+      setParentPreview(true);
+      showToast('👀 验证通过，已进入家长预览');
+      return;
+    }
+    verifyAttempts++;
+    if (verifyAttempts >= 3) {
+      verifyAttempts = 0;
+      verifyQuestion = makeVerifyQuestion();
+      showVerifyQuestion();
+      errorEl.textContent = '答案不对，已换一题，再算一次';
+    } else {
+      errorEl.textContent = `答案不对，再算一次（还可试 ${3 - verifyAttempts} 次）`;
+    }
+    input.value = '';
+    shakeVerifyCard();
+    input.focus();
+  }
+
+  function setParentPreview(on) {
+    isParentPreview = !!on;
     document.getElementById('btn-eye').classList.toggle('active-eye', isParentPreview);
     document.getElementById('preview-banner').classList.toggle('show', isParentPreview);
     focusedAvailId = null;
     updateTreeAvailability();
     if (currentView === 'timeline') renderTimeline();
+  }
+
+  function onParentPreviewClick() {
+    if (isParentPreview) {
+      // 退出预览不需要验证
+      setParentPreview(false);
+      return;
+    }
+    openParentVerify();
   }
 
   function openResetModal() { document.getElementById('reset-modal').classList.add('show'); }
@@ -832,10 +973,8 @@
   function confirmReset() {
     savedUnlocked = new Set(INITIAL_IDS);
     saveProgress();
-    isParentPreview = false;
-    focusedAvailId = null;
-    document.getElementById('btn-eye').classList.remove('active-eye');
-    document.getElementById('preview-banner').classList.remove('show');
+    closeParentVerify();
+    setParentPreview(false);
     closeResetModal();
     closeSheet();
     updateTreeAvailability();
@@ -1111,7 +1250,8 @@
 
   // 暴露给 HTML 内联事件
   Object.assign(window, {
-    switchView, toggleParentPreview, openResetModal, closeResetModal, confirmReset,
+    switchView, onParentPreviewClick, openParentVerify, closeParentVerify, submitParentVerify,
+    openResetModal, closeResetModal, confirmReset,
     zoomBy, focusNextAvailable, closeSheet, toggleSpeech, handleTechClick, byId,
     onSearchInput, toggleAvailOnly, setTimelineFilter, openNearbySheet, submitQuiz,
     jumpToEra

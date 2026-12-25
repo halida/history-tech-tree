@@ -304,9 +304,91 @@ def main():
         wd.exec("document.querySelector('#tl-filters [data-filter=all]').click(); return 1;")
         time.sleep(0.3)
 
-        # 家长预览
-        wd.exec("toggleParentPreview(); return 1;")
-        time.sleep(0.5)
+        # 家长预览：必须先答对一道成人计算题
+        wd.exec("""
+          window.__solveVerify = function () {
+            const q = document.getElementById('verify-question').textContent;
+            const unit = document.getElementById('verify-unit').textContent;
+            let m = q.match(/原价 (\\d+) 元，先打(.+?)折，折后满 300 元再减 (\\d+) 元/);
+            if (m) {
+              const map = { '七': 70, '七五': 75, '八': 80, '八五': 85, '九': 90 };
+              const pct = map[m[2]];
+              if (!pct) return { error: '未知折扣', q: q, unit: unit };
+              return { kind: 'discount', q: q, unit: unit, ans: Number(m[1]) * pct / 100 - Number(m[3]) };
+            }
+            m = q.match(/先降价 (\\d+)%/);
+            if (m) {
+              const p = Number(m[1]);
+              return { kind: 'rate', q: q, unit: unit, ans: p * 100 / (100 - p) };
+            }
+            m = q.match(/先涨价 (\\d+)%/);
+            if (m) {
+              const p = Number(m[1]);
+              return { kind: 'rate', q: q, unit: unit, ans: p * 100 / (100 + p) };
+            }
+            return { error: '无法解析题目', q: q, unit: unit };
+          };
+          return 1;
+        """)
+
+        wd.exec("document.getElementById('btn-eye').click(); return 1;")
+        time.sleep(0.3)
+        vopen = wd.exec("""
+          return {
+            open: document.getElementById('parent-verify-modal').classList.contains('show'),
+            preview: document.getElementById('preview-banner').classList.contains('show'),
+            title: document.getElementById('verify-title').textContent,
+            progress: document.getElementById('progress-text').textContent,
+          };
+        """)
+        check("点 👀 先弹家长验证，不直接进入预览", vopen["open"] and not vopen["preview"] and vopen["title"] == "家长验证" and vopen["progress"] == "4/2655", str(vopen))
+        vq = wd.exec("return window.__solveVerify();")
+        check("验证题为可解的整数题", not vq.get("error") and float(vq["ans"]).is_integer(), f"{vq['q']} => {vq.get('ans')}{vq.get('unit')}")
+        check("题型/单位正确（折后满减=元 或 涨跌回本=%）",
+              (vq.get("kind") == "discount" and vq.get("unit") == "元") or (vq.get("kind") == "rate" and vq.get("unit") == "%"), str(vq))
+        wd.shot(shots / "desktop_10_verify.png")
+
+        def submit_answer(val):
+            wd.exec("""
+              const i = document.getElementById('verify-answer');
+              i.value = String(arguments[0]);
+              document.querySelector('#verify-form button[type=submit]').click();
+              return 1;
+            """, val)
+            time.sleep(0.18)
+
+        # 答错：提示 + 不进入预览
+        submit_answer(vq["ans"] + 1)
+        wrong_state = wd.exec("""
+          return {
+            err: document.getElementById('verify-error').textContent,
+            open: document.getElementById('parent-verify-modal').classList.contains('show'),
+            preview: document.getElementById('preview-banner').classList.contains('show'),
+            progress: document.getElementById('progress-text').textContent,
+          };
+        """)
+        check("答错提示答案不对且不进入预览", "答案不对" in wrong_state["err"] and wrong_state["open"] and not wrong_state["preview"] and wrong_state["progress"] == "4/2655", str(wrong_state))
+
+        # 连续答错 3 次自动换题（第 2、3 次）
+        first_q = vq["q"]
+        for _ in range(2):
+            cur = wd.exec("return window.__solveVerify();")
+            submit_answer(cur["ans"] + 1)
+        after3 = wd.exec("""
+          return {
+            err: document.getElementById('verify-error').textContent,
+            q: document.getElementById('verify-question').textContent,
+            open: document.getElementById('parent-verify-modal').classList.contains('show'),
+            input: document.getElementById('verify-answer').value,
+          };
+        """)
+        check("连续答错 3 次自动换题", "已换一题" in after3["err"] and after3["q"] != first_q and after3["open"] and after3["input"] == "", str(after3)[:220])
+
+        # 新题答对 → 进入家长预览
+        vq2 = wd.exec("return window.__solveVerify();")
+        check("换题后仍是可解整数题", not vq2.get("error") and float(vq2["ans"]).is_integer(), f"{vq2['q']} => {vq2.get('ans')}{vq2.get('unit')}")
+        submit_answer(vq2["ans"])
+        time.sleep(0.45)
         prev = wd.exec("""
           return {
             progress: document.getElementById('progress-text').textContent,
@@ -314,14 +396,43 @@ def main():
             available: document.querySelectorAll('.tech-node.available').length,
             locked: document.querySelectorAll('.tech-node.locked').length,
             tlAvail: document.querySelectorAll('.tl-card.tl-avail').length,
+            verifyOpen: document.getElementById('parent-verify-modal').classList.contains('show'),
+            eye: document.getElementById('btn-eye').classList.contains('active-eye'),
           };
         """)
-        check("家长预览：进度 2655/2655 且无锁定", prev["progress"] == "2655/2655" and prev["available"] == 0 and prev["locked"] == 0, str(prev))
+        check("答对后进入家长预览：进度 2655/2655 且无锁定", prev["progress"] == "2655/2655" and prev["available"] == 0 and prev["locked"] == 0 and prev["banner"] and not prev["verifyOpen"] and prev["eye"], str(prev))
         wd.exec("document.getElementById('tab-tree').click(); return 1;")
         time.sleep(0.4)
         wd.shot(shots / "desktop_08_preview.png")
-        wd.exec("toggleParentPreview(); return 1;")
+
+        # 退出预览不需要验证
+        wd.exec("document.getElementById('btn-eye').click(); return 1;")
         time.sleep(0.4)
+        off = wd.exec("""
+          return {
+            progress: document.getElementById('progress-text').textContent,
+            banner: document.getElementById('preview-banner').classList.contains('show'),
+            verifyOpen: document.getElementById('parent-verify-modal').classList.contains('show'),
+            eye: document.getElementById('btn-eye').classList.contains('active-eye'),
+            locked: document.querySelectorAll('.tech-node.locked').length,
+          };
+        """)
+        check("退出家长预览无需验证并恢复孩子进度", off["progress"] == "4/2655" and not off["banner"] and not off["verifyOpen"] and not off["eye"] and off["locked"] > 2000, str(off))
+
+        # 再次进入仍需重新答题；取消不进入预览
+        wd.exec("document.getElementById('btn-eye').click(); return 1;")
+        time.sleep(0.25)
+        again = wd.exec("""
+          const info = window.__solveVerify();
+          info.open = document.getElementById('parent-verify-modal').classList.contains('show');
+          info.preview = document.getElementById('preview-banner').classList.contains('show');
+          return info;
+        """)
+        check("再次进入家长预览需重新答题（题型轮换）", not again.get("error") and again["open"] and not again["preview"] and again["q"] != vq2["q"] and again["kind"] != vq2["kind"], f"{again.get('kind')} {again.get('q')}")
+        wd.exec("closeParentVerify(); return 1;")
+        time.sleep(0.15)
+        cancelled = wd.exec("return {open: document.getElementById('parent-verify-modal').classList.contains('show'), preview: document.getElementById('preview-banner').classList.contains('show')};")
+        check("取消家长验证不进入预览", not cancelled["open"] and not cancelled["preview"], str(cancelled))
 
         # 重置弹窗
         wd.exec("openResetModal(); return 1;")

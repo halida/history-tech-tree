@@ -21,7 +21,7 @@
     </div>
 
     <div class="nav-icons">
-      <button class="icon-btn" id="btn-eye" title="家长预览（透视全部）" onclick="toggleParentPreview()">👀</button>
+      <button class="icon-btn" id="btn-eye" title="家长预览（透视全部，需先答题）" onclick="onParentPreviewClick()">👀</button>
       <button class="icon-btn" title="重置进度" onclick="openResetModal()">↺</button>
     </div>
   </header>
@@ -85,7 +85,29 @@
     <div class="sheet-body" id="sh-body"></div>
   </section>
 
-  <!-- 4. 重置确认弹窗 -->
+  <!-- 4. 家长验证弹窗 -->
+  <div class="modal-mask" id="parent-verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-title">
+    <div class="modal-card verify-card" id="verify-card">
+      <div class="verify-icon">👀</div>
+      <h3 id="verify-title" style="font-size:17px; margin-bottom:4px;">家长验证</h3>
+      <p class="verify-tip">请先算出正确答案，再进入家长预览</p>
+      <div class="verify-question" id="verify-question"></div>
+      <form id="verify-form" onsubmit="submitParentVerify(event)" autocomplete="off">
+        <div class="verify-input-row" id="verify-input-row">
+          <input id="verify-answer" class="verify-input" type="text" inputmode="numeric"
+                 placeholder="只填数字" aria-label="答案" />
+          <span class="verify-unit" id="verify-unit">元</span>
+        </div>
+        <div class="verify-error" id="verify-error" role="alert"></div>
+        <div class="btn-row verify-btns">
+          <button type="button" onclick="closeParentVerify()">取消</button>
+          <button type="submit" class="primary">确认</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. 重置确认弹窗 -->
   <div class="modal-mask" id="reset-modal">
     <div class="modal-card">
       <div style="font-size:34px; margin-bottom:8px;">↺</div>
