@@ -1075,9 +1075,11 @@
   function resetCamera() {
     const view = document.getElementById('tree-view');
     if (!view || !view.clientWidth) return;
-    cam.scale = view.clientWidth < 500 ? 0.62 : 0.92;
-    if (view.clientWidth < 600) cam.x = 10;
-    else cam.x = view.clientWidth / 2 - 700 * cam.scale;
+    const vw = view.clientWidth;
+    // 3 列布局只有 564px 宽：手机整屏放下；桌面适当放大，避免卡片太小
+    cam.scale = vw < 500 ? 0.62 : (vw < 900 ? 0.92 : 1.1);
+    if (vw < 600) cam.x = 10;
+    else cam.x = vw / 2 - 700 * cam.scale;
     cam.y = 42;
     applyCamera();
   }

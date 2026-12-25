@@ -156,12 +156,21 @@ def main():
             locked: document.querySelectorAll('.tech-node.locked').length,
             timelineCardsAfterSwitch: null,
             world: (() => { const w = document.getElementById('canvas-world'); return [w.style.width, w.style.height]; })(),
+            colStats: (() => {
+              const xs = new Set(); const rows = {};
+              document.querySelectorAll('.tech-node').forEach(el => {
+                xs.add(el.style.left);
+                (rows[el.style.top] = rows[el.style.top] || new Set()).add(el.style.left);
+              });
+              return { cols: xs.size, maxPerRow: Math.max(...Object.values(rows).map(s => s.size)) };
+            })(),
             bodyScroll: [document.body.scrollWidth, document.body.clientWidth],
           };
         """)
         print("counts:", counts, flush=True)
         check("渲染 2655 个节点", counts["nodes"] == 2655)
         check("渲染依赖连线", counts["edges"] > 4000, str(counts["edges"]))
+        check("每行最多 3 个节点（共 3 列）", counts["colStats"]["cols"] == 3 and counts["colStats"]["maxPerRow"] <= 3, str(counts["colStats"]))
         check("初始解锁 3 项", counts["unlocked"] == 3, str(counts["unlocked"]))
         check("初始可探索 > 100", counts["available"] > 100, str(counts["available"]))
         check("无横向页面溢出", counts["bodyScroll"][0] <= counts["bodyScroll"][1], str(counts["bodyScroll"]))
@@ -489,10 +498,16 @@ def main():
             progress: document.getElementById('progress-text').textContent,
             cam: document.getElementById('canvas-world').style.transform,
             eraPills: document.querySelectorAll('.era-pill').length,
+            worldFit: (() => {
+              const r = document.getElementById('canvas-world').getBoundingClientRect();
+              const xs = new Set([...document.querySelectorAll('.tech-node')].map(el => el.style.left));
+              return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), vw: window.innerWidth, cols: xs.size };
+            })(),
           };
         """)
         print("mobile:", m, flush=True)
         check("手机端无横向溢出", m["overflow"][0] <= m["overflow"][1] + 1, str(m["overflow"]))
+        check("手机端科技树完整放下 3 列", m["worldFit"]["cols"] == 3 and m["worldFit"]["left"] >= 0 and m["worldFit"]["right"] <= m["worldFit"]["vw"] + 1, str(m["worldFit"]))
         wd.shot(shots / "mobile_01_tree.png")
 
         # 手机时间点击可探索卡片 -> 猜谜

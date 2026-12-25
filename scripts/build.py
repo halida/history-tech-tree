@@ -24,7 +24,7 @@ APP = ROOT / "app"
 
 # ---------------- 布局常量（app.js 里也会用到同样的尺寸） ----------------
 NODE_W, NODE_H = 156, 84
-COLS = 14
+COLS = 3                 # 横轴最多 3 个一行（手机一屏正好放下三列）
 GAP_X, GAP_Y = 22, 16
 PITCH_X, PITCH_Y = NODE_W + GAP_X, NODE_H + GAP_Y
 MARGIN_X = 26
