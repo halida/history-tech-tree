@@ -717,10 +717,11 @@
       ? `<a class="wiki-link" href="${esc(tech.wiki)}" target="_blank" rel="noopener">${esc(tech.wikiLabel || '🌐 去维基百科看更多（英文）→')}</a>`
       : '';
 
-    // 原始英文资料（折叠展示，保证网站上的备注信息不丢）
+    // 原始英文资料（折叠展示，保证网站/文明百科上的备注信息不丢）
+    const isCiv2 = META.treeId === 'civ2';
     const rawBlocks = [];
     if (tech.rawDate) rawBlocks.push(`<div class="raw-block"><b>dateDetails</b>${esc(tech.rawDate)}</div>`);
-    if (tech.rawDetail) rawBlocks.push(`<div class="raw-block"><b>details</b>${esc(tech.rawDetail)}</div>`);
+    if (tech.rawDetail) rawBlocks.push(`<div class="raw-block"><b>${isCiv2 ? 'Civilopedia（英文原文）' : 'details'}</b>${esc(tech.rawDetail)}</div>`);
     const relNotes = [];
     INCOMING[tech.idx].concat(OUTGOING[tech.idx]).forEach(l => {
       const note = LINK_NOTES_RAW[`${l.s}|${l.t}|${l.c}`];
@@ -730,11 +731,14 @@
       }
     });
     const rawDetails = (rawBlocks.length || relNotes.length)
-      ? `<details class="raw-details"><summary>📚 原始资料（英文，来自科技树网站）</summary>${rawBlocks.join('')}${relNotes.join('')}</details>`
+      ? `<details class="raw-details"><summary>${isCiv2 ? '📚 原始资料（英文，来自文明百科）' : '📚 原始资料（英文，来自科技树网站）'}</summary>${rawBlocks.join('')}${relNotes.join('')}</details>`
+      : '';
+    const catIconHtml = tech.categoryIconImg
+      ? `<div class="archive-cat-icon"><img src="${esc(tech.categoryIconImg)}" alt=""><span>文明2 原版分类图标</span></div>`
       : '';
 
     const heroHtml = tech.img
-      ? `<img class="detail-img" src="${esc(tech.img)}" alt="${esc(tech.name)}" loading="lazy" onerror="this.style.display='none'">`
+      ? `<img class="detail-img${isCiv2 ? ' civ2-art' : ''}" src="${esc(tech.img)}" alt="${esc(tech.name)}" loading="lazy" onerror="this.style.display='none'">`
       : (tech.iconImg ? `<div class="detail-icon-hero"><img src="${esc(tech.iconImg)}" alt="${esc(tech.name)}"></div>` : '');
     const storyBoxes = [];
     storyBoxes.push(`<div class="story-box def-box"><h4>💡 一句话看懂</h4><p>${esc(tech.def)}</p></div>`);
@@ -766,6 +770,7 @@
       <div class="story-box">
         <h4>🗂️ 探索档案</h4>
         ${archiveHtml}
+        ${catIconHtml}
         ${notes.join('')}
         ${wikiHtml}
         ${rawDetails}
@@ -939,6 +944,12 @@
      语音朗读、视图切换、家长预览、重置
      ========================================= */
   let isSpeaking = false;
+  let speechToken = 0;
+  let speechChunks = [];
+  let speechIndex = 0;
+  let speechTimer = null;
+  let cachedVoices = [];
+  const liveUtterances = new Set();
 
   function speechText(t) {
     let text = `${t.name}，${t.yearLabel}。${t.def} `;
@@ -954,31 +965,178 @@
     return text.trim();
   }
 
+  // iOS Safari/Firefox 对长句朗读容易中途静音：拆成不超过 60 字的短句逐条朗读
+  function splitSpeechText(text) {
+    const sentences = String(text || '').match(/[^。！？!?；;\n]+[。！？!?；;]?/g) || [];
+    const chunks = [];
+    let cur = '';
+    for (const raw of sentences) {
+      const s = raw.trim();
+      if (!s) continue;
+      if ((cur + s).length <= 60) {
+        cur += s;
+      } else {
+        if (cur) chunks.push(cur);
+        if (s.length <= 60) {
+          cur = s;
+        } else {
+          for (let i = 0; i < s.length; i += 50) chunks.push(s.slice(i, i + 50));
+          cur = '';
+        }
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks.filter(Boolean);
+  }
+
+  function refreshSpeechVoices() {
+    try {
+      const list = window.speechSynthesis && window.speechSynthesis.getVoices
+        ? window.speechSynthesis.getVoices() : [];
+      if (list && list.length) cachedVoices = Array.from(list);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  // 只同步读取已缓存/已有的声音，绝不 await 或等 voiceschanged——否则会错过用户点击手势
+  function pickChineseVoice() {
+    try {
+      if (!cachedVoices.length) refreshSpeechVoices();
+      const voices = cachedVoices;
+      if (!voices || !voices.length) return null;
+      const norm = v => String(v.lang || '').toLowerCase().replace('_', '-');
+      const zhCN = voices.find(v => /^zh-(cn|hans)/.test(norm(v)));
+      const zh = voices.find(v => /^zh/.test(norm(v)) || /chinese|中文|普通话|普通話/i.test(v.name || ''));
+      return zhCN || zh || null;
+    } catch (e) { return null; }
+  }
+
+  function updateSpeechButton(speaking) {
+    const btn = document.getElementById('btn-speech');
+    if (!btn) return;
+    btn.classList.toggle('speaking', !!speaking);
+    btn.textContent = speaking ? '⏹️ 停止朗读' : '🔊 朗读这段科技故事';
+  }
+
   function toggleSpeech() {
-    if (!('speechSynthesis' in window)) {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
       showToast('当前浏览器不支持语音朗读');
       return;
     }
     if (isSpeaking) { stopSpeech(); return; }
     if (!currentSheetTech) return;
-    const utter = new SpeechSynthesisUtterance(speechText(currentSheetTech));
-    utter.lang = 'zh-CN';
-    utter.rate = 0.96;
-    utter.onend = stopSpeech;
-    utter.onerror = stopSpeech;
+
+    // iOS 提示音开关可能让 WebSpeech 静音：支持时切到 playback 音频会话
+    try {
+      if (navigator.audioSession && 'type' in navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch (e) { /* 忽略 */ }
+
+    refreshSpeechVoices();
+    // 页面切后台后 iOS 可能把引擎留在 paused，先同步恢复
+    if (synth.paused) { try { synth.resume(); } catch (e) { /* 忽略 */ } }
+    // 关键：空闲时不要 cancel（iOS WebKit 会因此让紧接着的 speak 静音）
+    if (synth.speaking || synth.pending) { try { synth.cancel(); } catch (e) { /* 忽略 */ } }
+
+    speechChunks = splitSpeechText(speechText(currentSheetTech));
+    if (!speechChunks.length) return;
+    speechIndex = 0;
+    const token = ++speechToken;
     isSpeaking = true;
-    const btn = document.getElementById('btn-speech');
-    if (btn) { btn.classList.add('speaking'); btn.textContent = '⏹️ 停止朗读'; }
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
+    updateSpeechButton(true);
+    // 第一句必须在用户点击的同步调用栈里 speak()，不能放进 await / setTimeout
+    speakSpeechChunk(token);
+  }
+
+  function speakSpeechChunk(token) {
+    const synth = window.speechSynthesis;
+    if (token !== speechToken || !isSpeaking) return;
+    if (speechIndex >= speechChunks.length) { finishSpeech(token); return; }
+    const chunk = speechChunks[speechIndex];
+    let utter;
+    try {
+      utter = new window.SpeechSynthesisUtterance(chunk);
+    } catch (e) {
+      finishSpeech(token, true);
+      return;
+    }
+    utter.lang = 'zh-CN';
+    utter.rate = 0.95;
+    utter.pitch = 1;
+    utter.volume = 1;
+    const voice = pickChineseVoice();
+    if (voice) {
+      try { utter.voice = voice; if (voice.lang) utter.lang = voice.lang; } catch (e) { /* 忽略 */ }
+    }
+    let started = false;
+    const advance = (ok) => {
+      if (token !== speechToken) return;
+      clearTimeout(speechTimer);
+      liveUtterances.delete(utter);
+      if (!ok) { finishSpeech(token, true); return; }
+      speechIndex++;
+      speakSpeechChunk(token);
+    };
+    utter.onstart = () => {
+      if (token !== speechToken) return;
+      started = true;
+      clearTimeout(speechTimer);
+    };
+    utter.onend = () => advance(true);
+    utter.onerror = (ev) => {
+      if (token !== speechToken) return;
+      advance(false);
+    };
+    liveUtterances.add(utter);
+    clearTimeout(speechTimer);
+    // 看门狗：3 秒内没有 onstart 说明系统语音没真正开始，恢复按钮并给排查提示
+    speechTimer = setTimeout(() => {
+      if (token !== speechToken || started) return;
+      stopSpeech();
+      showToast('未能开始朗读：请检查手机静音键/音量，并确认系统已启用中文语音');
+    }, 3000);
+    try { synth.speak(utter); } catch (e) { advance(false); }
+  }
+
+  function finishSpeech(token, failed) {
+    if (token !== speechToken) return;
+    speechToken++;
+    clearTimeout(speechTimer);
+    isSpeaking = false;
+    speechChunks = [];
+    speechIndex = 0;
+    liveUtterances.clear();
+    updateSpeechButton(false);
+    if (failed) showToast('朗读出错，请稍后再试');
   }
 
   function stopSpeech() {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    clearTimeout(speechTimer);
+    speechToken++;
+    const wasActive = isSpeaking || liveUtterances.size > 0;
     isSpeaking = false;
-    const btn = document.getElementById('btn-speech');
-    if (btn) { btn.classList.remove('speaking'); btn.textContent = '🔊 朗读这段科技故事'; }
+    speechChunks = [];
+    speechIndex = 0;
+    liveUtterances.clear();
+    const synth = window.speechSynthesis;
+    // 关键：只在确实有朗读在进行时才 cancel；空闲时 cancel 会毒化 iOS 的下一次 speak
+    if (synth && (wasActive || synth.speaking || synth.pending)) {
+      try {
+        synth.cancel();
+        if (synth.paused) synth.resume();
+      } catch (e) { /* 忽略 */ }
+    }
+    updateSpeechButton(false);
   }
+
+  // 预先缓存一次声音列表（不阻塞点击）
+  try {
+    if (window.speechSynthesis) {
+      refreshSpeechVoices();
+      if (window.speechSynthesis.addEventListener) {
+        window.speechSynthesis.addEventListener('voiceschanged', refreshSpeechVoices);
+      }
+    }
+  } catch (e) { /* 忽略 */ }
 
   function switchView(view) {
     currentView = view;

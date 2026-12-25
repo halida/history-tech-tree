@@ -256,8 +256,8 @@ def main():
         c = counts()
         print("core counts:", c, flush=True)
         check("默认选中核心100，进度 3/100", c["tree"] == "core" and c["progress"] == "3/100" and c["title"] == "历史科技树 · 核心100", str({k: c[k] for k in ("tree", "progress", "title")}))
-        check("核心100：100 节点 / 153 连线", c["nodes"] == 100 and c["edges"] == 153, f"{c['nodes']}/{c['edges']}")
-        check("核心100：初始解锁 3、可探索 4、世界 564×4118", c["unlocked"] == 3 and c["available"] == 4 and c["world"] == ["564px", "4118px"], str({k: c[k] for k in ("unlocked", "available", "world")}))
+        check("核心100：100 节点 / 161 连线", c["nodes"] == 100 and c["edges"] == 161, f"{c['nodes']}/{c['edges']}")
+        check("核心100：初始解锁 3、可探索 5、世界 564×4118", c["unlocked"] == 3 and c["available"] == 5 and c["world"] == ["564px", "4118px"], str({k: c[k] for k in ("unlocked", "available", "world")}))
         check("三个科技树切换标签：核心100 / 文明2 / 完整版", len(c["tabs"]) == 3 and "核心100*" in "".join(c["tabs"]) and "文明2" in "".join(c["tabs"]) and "完整版" in "".join(c["tabs"]), str(c["tabs"]))
         check("每行最多 3 个节点（核心100）", c["colStats"]["cols"] == 3 and c["colStats"]["maxPerRow"] <= 3, str(c["colStats"]))
         check("桌面端无横向溢出", c["bodyScroll"][0] <= c["bodyScroll"][1], str(c["bodyScroll"]))
@@ -291,6 +291,34 @@ def main():
         check("核心100：详情四段故事 + 图片 + 档案", all(any(x in b for b in cd["boxes"]) for x in ["一句话看懂", "以前多麻烦", "灵光一现", "改变了什么"]) and cd["img"] and cd["archive"] >= 4, str(cd["boxes"]))
         check("核心100：进度写入独立 localStorage", bool(cd["coreStore"]) and "unlocked" in cd["coreStore"], str(cd["coreStore"])[:50])
         wd.shot(shots / "desktop_02_core_detail.png")
+
+        # 朗读逻辑（模拟语音引擎，校验 iOS 关键行为：空闲不 cancel、首句同步 speak、分句读完恢复、可中途停止）
+        speech_setup = wd.exec(r"""
+          try {
+            window.__scalls = [];
+            window.SpeechSynthesisUtterance = class { constructor(t){ this.text = t; } };
+            const synth = window.speechSynthesis;
+            synth.cancel = () => { window.__scalls.push('cancel'); };
+            synth.speak = (u) => {
+              window.__scalls.push('speak:' + u.text.slice(0, 14));
+              setTimeout(() => { if (u.onstart) u.onstart(); setTimeout(() => { if (u.onend) u.onend(); }, 55); }, 15);
+            };
+            synth.resume = () => { window.__scalls.push('resume'); };
+            synth.getVoices = () => [];
+            return 'ok';
+          } catch (e) { return 'err:' + e.message; }
+        """)
+        check("朗读：可注入语音引擎模拟", speech_setup == "ok", str(speech_setup))
+        sp1 = wd.exec("const b=document.getElementById('btn-speech'); b.click(); return {calls:window.__scalls.slice(), text:b.textContent};")
+        check("朗读：首句同步 speak 且空闲时不先 cancel", len(sp1["calls"]) == 1 and sp1["calls"][0].startswith("speak:") and sp1["text"] == "⏹️ 停止朗读", str(sp1))
+        time.sleep(0.8)
+        sp2 = wd.exec("return {calls:window.__scalls.slice(), text:document.getElementById('btn-speech').textContent};")
+        check("朗读：拆成短句依次读完并自动恢复按钮", len(sp2["calls"]) >= 3 and all(x.startswith("speak:") for x in sp2["calls"]) and "cancel" not in sp2["calls"] and sp2["text"] == "🔊 朗读这段科技故事", str(sp2)[:140])
+        wd.exec("document.getElementById('btn-speech').click(); return 1;")
+        time.sleep(0.04)
+        sp3 = wd.exec("document.getElementById('btn-speech').click(); return {calls:window.__scalls.slice(), text:document.getElementById('btn-speech').textContent};")
+        check("朗读：朗读中再点会 cancel 并停止", sp3["calls"].count("cancel") == 1 and sp3["text"] == "🔊 朗读这段科技故事", str(sp3)[:120])
+
         wd.exec("document.querySelector('#sh-body .rel-chip.wide').click(); return 1;")
         time.sleep(0.35)
         near = wd.exec("return {title: document.getElementById('sh-title').textContent, items: document.querySelectorAll('.nearby-item').length, current: document.querySelectorAll('.nearby-item.current').length};")
@@ -326,7 +354,7 @@ def main():
         wd.exec("document.getElementById('tl-avail-toggle').click(); document.querySelector('#tl-filters [data-filter=digital]').click(); return 1;")
         time.sleep(0.35)
         eraf = wd.exec("return document.querySelectorAll('.tl-card').length;")
-        check("核心100：信息时代筛选 15 项", eraf == 15, str(eraf))
+        check("核心100：信息时代筛选 18 项", eraf == 18, str(eraf))
         wd.exec("document.querySelector('#tl-filters [data-filter=all]').click(); return 1;")
         time.sleep(0.2)
 
@@ -349,7 +377,7 @@ def main():
         civ_tree = counts()
         check("文明2：切回科技树（3 列布局）", civ_tree["colStats"]["cols"] == 3 and civ_tree["colStats"]["maxPerRow"] <= 3, str(civ_tree["colStats"]))
         ic = wd.exec(ICON_OK_JS)
-        check("文明2：SVG 图标本地加载成功", ic.get("exists") and ic.get("w", 0) > 0, str(ic))
+        check("文明2：卡片缩图已替换为原版 Civilopedia 插图缩图", ic.get("exists") and ic.get("w", 0) > 0 and "civ2/thumbs/" in ic.get("src", "") and ic.get("src", "").endswith(".webp"), str(ic))
         wd.shot(shots / "desktop_03_civ2.png")
         # 文明2 猜题
         civ_quiz = answer_quiz_once("civ2", wrong=True, right=False)
@@ -362,17 +390,23 @@ def main():
         wd.exec("document.getElementById('qopt-' + arguments[0]).click(); return 1;", civ_quiz["answer"])
         time.sleep(1.25)
         cvd = wd.exec("""
+          const art = document.querySelector('img.detail-img.civ2-art');
           return {
             progress: document.getElementById('progress-text').textContent,
             title: document.getElementById('sh-title').textContent,
             boxes: [...document.querySelectorAll('#sh-body .story-box h4')].map(h => h.textContent),
-            heroIcon: !!document.querySelector('.detail-icon-hero img'),
+            art: art ? { src: art.getAttribute('src'), complete: art.complete, w: art.naturalWidth } : null,
+            raw: !!document.querySelector('#sh-body .raw-details'),
+            rawSummary: (document.querySelector('#sh-body .raw-details summary') || {}).textContent || '',
+            rawEn: (() => { const b = [...document.querySelectorAll('#sh-body .raw-block')].find(x => x.textContent.includes('Civilopedia')); return b ? b.textContent.slice(0, 80) : ''; })(),
+            catIcon: !!document.querySelector('.archive-cat-icon img'),
             archiveText: (document.querySelector('#sh-body .archive-grid') || {}).innerText || '',
             store: localStorage.getItem('kids_history_tech_tree_civ2_v1'),
           };
         """)
         check("文明2：答对解锁 → 4/89 并进入详情", cvd["progress"] == "4/89" and cvd["title"] == civ_quiz["name"], str({k: cvd[k] for k in ("progress", "title")}))
-        check("文明2：详情为历史小传/在文明2里 + 大图标", any("历史小传" in b for b in cvd["boxes"]) and any("在文明2里" in b for b in cvd["boxes"]) and cvd["heroIcon"], str(cvd["boxes"]))
+        check("文明2：详情为历史小传/在文明2里 + 原版 Civilopedia 插图", any("历史小传" in b for b in cvd["boxes"]) and any("在文明2里" in b for b in cvd["boxes"]) and cvd["art"] and cvd["art"]["w"] > 0 and "civilopedia" in cvd["art"]["src"], str(cvd["art"]))
+        check("文明2：原始英文 Civilopedia 原文与分类图标已接入", cvd["raw"] and "文明百科" in cvd["rawSummary"] and "Civilopedia" in cvd["rawEn"] and cvd["catIcon"], str({k: cvd[k] for k in ("rawSummary", "rawEn", "catIcon")}))
         check("文明2：档案为文明2科技并保存独立进度", "文明2科技" in cvd["archiveText"] and bool(cvd["store"]), cvd["archiveText"][:80])
         wd.shot(shots / "desktop_04_civ2_detail.png")
         wd.exec("document.querySelector('#sh-body .rel-chip.wide').click(); return 1;")
@@ -583,9 +617,18 @@ def main():
         check("手机端文明2：89 节点 / 3/89 / 图标加载", mc["nodes"] == 89 and mc["progress"] == "3/89" and mc["icon"] and mc["icon"]["w"] > 0 and mc["overflow"][0] <= mc["overflow"][1] + 1, str(mc))
         wd.shot(shots / "mobile_05_civ2.png")
         wd.exec("const el=document.querySelector('.tech-node:not(.locked):not(.available)'); el.click(); return 1;")
-        time.sleep(0.35)
-        mcd = wd.exec("return {title: document.getElementById('sh-title').textContent, hero: !!document.querySelector('.detail-icon-hero img'), boxes: [...document.querySelectorAll('#sh-body .story-box h4')].map(h=>h.textContent)};")
-        check("手机端文明2：详情含大图标与历史小传", mcd["hero"] and any("历史小传" in b for b in mcd["boxes"]), str(mcd))
+        time.sleep(0.45)
+        mcd = wd.exec("""
+          const art = document.querySelector('img.detail-img.civ2-art');
+          return {
+            title: document.getElementById('sh-title').textContent,
+            art: art ? { complete: art.complete, w: art.naturalWidth } : null,
+            raw: !!document.querySelector('.raw-details'),
+            catIcon: !!document.querySelector('.archive-cat-icon img'),
+            boxes: [...document.querySelectorAll('#sh-body .story-box h4')].map(h => h.textContent),
+          };
+        """)
+        check("手机端文明2：详情含原版 Civilopedia 插图与历史小传", mcd["art"] and mcd["art"]["w"] > 0 and mcd["raw"] and mcd["catIcon"] and any("历史小传" in b for b in mcd["boxes"]), str(mcd))
         wd.shot(shots / "mobile_06_civ2_detail.png")
         wd.exec("closeSheet(); return 1;")
         time.sleep(0.2)

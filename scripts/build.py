@@ -25,7 +25,7 @@ from config import (  # noqa: E402
     CATEGORY_BY_ID, LINK_TYPE_ZH as LINK_ZH, category_for_fields, era_for_year,
     year_label_zh, year_short_zh,
 )
-from core100 import CORE_100_TITLES, CORE_100_PARENTS, CORE_100_ROOTS  # noqa: E402
+from core100 import CORE_100_TITLES, CORE_100_PARENTS, CORE_100_ROOTS, CORE_NAME_OVERRIDES  # noqa: E402
 
 RAW = ROOT / "data" / "raw"
 ENR = ROOT / "data" / "enriched"
@@ -390,6 +390,7 @@ def build_core(full_out: dict) -> dict:
     core_recs = []
     for t in selected:
         c = copy.deepcopy(t)
+        c["name"] = CORE_NAME_OVERRIDES.get(t["nameEn"], t["name"])
         c["quizClue"] = t["quiz"]["clue"]
         for k in ("idx", "x", "y", "quiz"):
             c.pop(k, None)
@@ -442,17 +443,24 @@ CIV2_UNLOCK_LABELS = [
 
 
 def build_civ2() -> dict:
-    pack = load(CIV2 / "civ2_techs.json")
+    pack = load(CIV2 / "civ2_techs_with_wiki.json") or load(CIV2 / "civ2_techs.json")
     edges = load(CIV2 / "civ2_edges.json")["edges"]
     quiz = load(CIV2 / "civ2_quiz.json", {})
     techs = pack["technologies"]
     ids = {t["id"] for t in techs}
 
-    # 复制本地 SVG 图标
-    dst_icons = APP / "img" / "civ2"
-    if dst_icons.exists():
-        shutil.rmtree(dst_icons)
-    shutil.copytree(CIV2 / "icons", dst_icons)
+    # 复制本地资源：原版 Civilopedia 插图 + 原版时代×分类图标 + 由原图生成的卡片缩图
+    dst_img = APP / "img" / "civ2"
+    if dst_img.exists():
+        shutil.rmtree(dst_img)
+    for sub_src, sub_dst in (
+        ("images/civilopedia", "civilopedia"),
+        ("images/category_icons", "category"),
+        ("thumbs", "thumbs"),
+    ):
+        src_dir = CIV2 / sub_src
+        if src_dir.exists():
+            shutil.copytree(src_dir, dst_img / sub_dst)
 
     epochs = pack["metadata"]["epochs"]
     epoch_order = {e["id"]: i for i, e in enumerate(epochs)}
@@ -490,6 +498,14 @@ def build_civ2() -> dict:
         within[(ep, tier)] += 1
         year = (epoch_order[ep] + 1) * 100000 + tier * 1000 + k
         clue = quiz.get(src["id"]) or f"{src['summary_zh']} 猜猜这是什么科技？"
+        has_civ_img = (CIV2 / "images" / "civilopedia" / f"{src['id']}.png").exists()
+        has_thumb = (CIV2 / "thumbs" / f"{src['id']}.webp").exists()
+        thumb_icon = (
+            f"img/civ2/thumbs/{src['id']}.webp" if has_thumb
+            else (f"img/civ2/civilopedia/{src['id']}.png" if has_civ_img else "")
+        )
+        cat_icon_name = Path((src.get("assets") or {}).get("category_icon_local", "")).name
+        has_cat_icon = bool(cat_icon_name) and (CIV2 / "images" / "category_icons" / cat_icon_name).exists()
         recs.append({
             "id": src["id"],
             "name": src["name_zh"],
@@ -497,7 +513,7 @@ def build_civ2() -> dict:
             "subtitle": "",
             "subtitleZh": "",
             "icon": cat["emoji"],
-            "iconImg": f"img/civ2/{src['id']}.svg",
+            "iconImg": thumb_icon,
             "year": year,
             "yearLabel": f"{src['epoch_zh']}时代 · 第 {tier + 1} 层",
             "yearShort": f"第 {tier + 1} 层",
@@ -516,8 +532,8 @@ def build_civ2() -> dict:
             "unlockLines": unlock_lines(src),
             "quizClue": clue,
             "quizHint": f"它属于「{src['category_zh']}」领域，是{src['epoch_zh']}时代的科技。",
-            "img": "",
-            "iconImg": f"img/civ2/{src['id']}.svg",
+            "img": f"img/civ2/civilopedia/{src['id']}.png" if has_civ_img else "",
+            "categoryIconImg": f"img/civ2/category/{cat_icon_name}" if has_cat_icon else "",
             "wiki": (src.get("assets") or {}).get("wiki_url", ""),
             "wikiLabel": "🌐 去文明百科看更多（英文）→",
             "inventors": [],
@@ -530,7 +546,7 @@ def build_civ2() -> dict:
             "dateNote": "",
             "detailNote": "",
             "rawDate": "",
-            "rawDetail": "",
+            "rawDetail": (src.get("civilopedia_en") or "").strip(),
             "tier": tier,
         })
 
@@ -548,7 +564,7 @@ def build_civ2() -> dict:
     out = finalize_tree(
         tree_id="civ2",
         title="文明2 · 科技树",
-        source="《席德·梅尔的文明2》RULES.TXT（@CIVILIZE）+ civ2_tech_tree_data_v2 中文化数据包",
+        source="《席德·梅尔的文明2》RULES.TXT（@CIVILIZE）+ civ2_tech_tree_data_v2 数据包 + Civilization Wiki 原版 Civilopedia 插图与英文原文",
         source_author="数据整理自《文明2》规则与文明百科",
         recs=recs,
         era_defs=era_defs,
