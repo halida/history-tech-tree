@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""合并原始数据 + LLM 中文内容 + 可选翻译元数据，计算布局与猜题选项，生成 app/data.js。"""
+"""构建三套科技树数据：
+1. 完整版（2655 项，来自 historicaltechtree.com 原始抓取 + 中文内容）
+2. 核心100（从完整版压缩精选 100 项，依赖关系自动压缩到最近选中祖先）
+3. 文明2（89 项，来自 data/civ2/ 的 civ2_tech_tree_data_v2）
+输出 app/data.js、app/data-core.js、app/data-civ2.js 及 data/techs*.json。
+"""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
 import random
+import shutil
 import sys
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,14 +22,17 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import (  # noqa: E402
     ERAS, FIELD_ZH, TYPE_ZH, LINK_TYPE_ZH, DEP_TYPES, INITIAL_UNLOCKED_TITLES,
-    CATEGORY_BY_ID, category_for_fields, era_for_year, year_label_zh, year_short_zh,
+    CATEGORY_BY_ID, LINK_TYPE_ZH as LINK_ZH, category_for_fields, era_for_year,
+    year_label_zh, year_short_zh,
 )
+from core100 import CORE_100_TITLES, CORE_100_PARENTS, CORE_100_ROOTS  # noqa: E402
 
 RAW = ROOT / "data" / "raw"
 ENR = ROOT / "data" / "enriched"
+CIV2 = ROOT / "data" / "civ2"
 APP = ROOT / "app"
 
-# ---------------- 布局常量（app.js 里也会用到同样的尺寸） ----------------
+# ---------------- 布局常量（app.js 里读取 meta 中的尺寸） ----------------
 NODE_W, NODE_H = 156, 84
 COLS = 3                 # 横轴最多 3 个一行（手机一屏正好放下三列）
 GAP_X, GAP_Y = 22, 16
@@ -98,7 +108,143 @@ def choose_quiz_options(tech: dict, all_techs: list[dict], by_idx: list[int]) ->
     return options, options.index(tech["idx"])
 
 
-def main() -> None:
+def make_quiz_clue(tech: dict, raw_clue: str) -> str:
+    clue = (raw_clue or "").strip()
+    zh = tech["name"]
+    spoiler = (len(zh) >= 2 and zh in clue) or (
+        len(tech.get("nameEn", "")) >= 4 and tech["nameEn"].lower() in clue.lower()
+    )
+    if not spoiler and clue:
+        return clue
+    fallback = f"{tech.get('trouble', '')} {tech.get('spark', '')}".strip() + " 猜猜这是什么？"
+    return fallback.replace(zh, "它") if len(zh) >= 2 else fallback
+
+
+def finalize_tree(
+    *,
+    tree_id: str,
+    title: str,
+    source: str,
+    source_author: str,
+    recs: list[dict],
+    era_defs: list[dict],
+    categories: list[dict],
+    link_types: list[dict],
+    dep_type_indices: list[int],
+    link_rows: list[dict],
+    initial_ids: list[str],
+    timeline_gaps: bool = True,
+    has_real_years: bool = True,
+    meta_extra: dict | None = None,
+) -> dict:
+    """统一排序布局、生成连线索引、猜题选项与最终数据结构。"""
+    era_order = {e["id"]: i for i, e in enumerate(era_defs)}
+    unknown = [t["nameEn"] for t in recs if t["era"] not in era_order]
+    if unknown:
+        raise SystemExit(f"[{tree_id}] 未知时代: {unknown[:5]}")
+    recs.sort(key=lambda t: (era_order[t["era"]], t["year"], t["nameEn"].lower()))
+    for i, t in enumerate(recs):
+        t["idx"] = i
+    by_id = {t["id"]: t["idx"] for t in recs}
+
+    zones = []
+    cur_y = 0
+    for e in era_defs:
+        group = [t for t in recs if t["era"] == e["id"]]
+        if not group:
+            continue
+        rows = math.ceil(len(group) / COLS)
+        y0 = cur_y
+        h = ERA_PAD_TOP + max(rows - 1, 0) * PITCH_Y + NODE_H + ERA_PAD_BOTTOM
+        for k, t in enumerate(group):
+            r, col = divmod(k, COLS)
+            t["x"] = MARGIN_X + col * PITCH_X
+            t["y"] = y0 + ERA_PAD_TOP + r * PITCH_Y
+        zones.append({
+            "id": e["id"], "name": e["name"], "short": e["short"], "range": e["range"],
+            "desc": e["desc"], "color": e["color"], "bg": e["bg"],
+            "y": y0, "h": h, "count": len(group), "rows": rows,
+        })
+        cur_y = y0 + h + ERA_GAP
+    world_w = MARGIN_X * 2 + COLS * NODE_W + (COLS - 1) * GAP_X
+    world_h = cur_y - ERA_GAP + 26
+
+    type_code = {lt["id"]: i for i, lt in enumerate(link_types)}
+    links = []
+    link_notes = {}
+    link_notes_raw = {}
+    for lr in link_rows:
+        s, t = by_id.get(lr["source"]), by_id.get(lr["target"])
+        if s is None or t is None or s == t:
+            continue
+        code = type_code.get(lr["type"], 0)
+        key = f"{s}|{t}|{code}"
+        if key in link_notes:
+            continue
+        links.append([s, t, code])
+        if lr.get("note"):
+            link_notes[key] = lr["note"].strip()
+        if lr.get("raw"):
+            link_notes_raw[key] = lr["raw"].strip()
+
+    all_idx = list(range(len(recs)))
+    spoilers = []
+    for t in recs:
+        options, ans = choose_quiz_options(t, recs, all_idx)
+        clue = make_quiz_clue(t, t.pop("quizClue", ""))
+        if (len(t["name"]) >= 2 and t["name"] in clue) or (
+            len(t["nameEn"]) >= 4 and t["nameEn"].lower() in clue.lower()
+        ):
+            spoilers.append(t["name"])
+        t["quiz"] = {"clue": clue, "options": options, "answer": ans}
+
+    initial_idx = []
+    for i in initial_ids:
+        if i not in by_id:
+            raise SystemExit(f"[{tree_id}] 初始解锁 id 不在节点中: {i}")
+        initial_idx.append(by_id[i])
+
+    meta = {
+        "title": title,
+        "treeId": tree_id,
+        "source": source,
+        "sourceAuthor": source_author,
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "nodeW": NODE_W, "nodeH": NODE_H, "cols": COLS,
+        "worldW": world_w, "worldH": world_h,
+        "total": len(recs), "linkCount": len(links),
+        "initialUnlocked": initial_idx,
+        "timelineGaps": timeline_gaps,
+        "hasRealYears": has_real_years,
+    }
+    if meta_extra:
+        meta.update(meta_extra)
+
+    out = {
+        "meta": meta,
+        "eras": zones,
+        "categories": categories,
+        "linkTypes": link_types,
+        "depTypeIndices": dep_type_indices,
+        "techs": recs,
+        "links": links,
+        "linkNotes": link_notes,
+        "linkNotesRaw": link_notes_raw,
+    }
+    dup_names = [nm for nm, c in Counter(t["name"] for t in recs).items() if c > 1]
+    print(f"[{tree_id}] 节点 {len(recs)}，连线 {len(links)}，世界 {world_w}×{world_h}，"
+          f"同名 {len(dup_names)}，剧透 {len(spoilers)}，初始：{[recs[i]['name'] for i in initial_idx]}")
+    return out
+
+
+def write_tree(out: dict, json_path: Path, js_path: Path, global_name: str) -> None:
+    json_path.write_text(json.dumps(out, ensure_ascii=False))
+    js = f"window.{global_name} = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    js_path.write_text(js)
+
+
+# ============================================================ 完整版
+def build_full() -> dict:
     slim = load(RAW / "slim.json")
     details = load(RAW / "details.json")
     content = load(ENR / "tech_content.json", {})
@@ -116,7 +262,6 @@ def main() -> None:
     for l in slim["links"]:
         if l["type"] not in types_all:
             types_all.append(l["type"])
-    # 依赖类放前面，方便前端判断
     types_ordered = [t for t in DEP_TYPES if t in types_all] + [t for t in types_all if t not in DEP_TYPES]
     type_idx = {t: i for i, t in enumerate(types_ordered)}
     dep_type_indices = [type_idx[t] for t in DEP_TYPES if t in type_idx]
@@ -125,7 +270,6 @@ def main() -> None:
     if missing_content:
         raise SystemExit(f"还有 {len(missing_content)} 条内容没生成，例如：{missing_content[:8]}")
 
-    # ---------- 组装基础节点 ----------
     recs = []
     for n in slim["nodes"]:
         c = content[n["id"]]
@@ -147,12 +291,11 @@ def main() -> None:
         if country_hist:
             location_parts.append(countries_zh.get(country_hist, country_hist))
         natural = origin_zh.get(d.get("naturalOrigin", ""), d.get("naturalOrigin") or "")
-        subtitle = n.get("subtitle") or ""
         recs.append({
             "id": n["id"],
             "name": NAME_OVERRIDES.get(n["title"], c["zh"].strip()),
             "nameEn": n["title"],
-            "subtitle": subtitle,
+            "subtitle": n.get("subtitle") or "",
             "subtitleZh": (c.get("subZh") or "").strip(),
             "icon": c.get("icon", "✨").strip() or "✨",
             "year": n["year"],
@@ -184,102 +327,251 @@ def main() -> None:
             "rawDetail": (d.get("details") or "").strip(),
         })
 
-    # ---------- 按年代+时间排序，分配 idx / 行列 / 时代分区 ----------
-    era_order = {e["id"]: i for i, e in enumerate(ERAS)}
-    recs.sort(key=lambda t: (era_order[t["era"]], t["year"], t["nameEn"].lower()))
-    for i, t in enumerate(recs):
-        t["idx"] = i
-    by_id = {t["id"]: t["idx"] for t in recs}
-
-    zones = []
-    cur_y = 0
-    for e in ERAS:
-        group = [t for t in recs if t["era"] == e["id"]]
-        rows = math.ceil(len(group) / COLS)
-        y0 = cur_y
-        h = ERA_PAD_TOP + max(rows - 1, 0) * PITCH_Y + NODE_H + ERA_PAD_BOTTOM
-        for k, t in enumerate(group):
-            r, col = divmod(k, COLS)
-            t["x"] = MARGIN_X + col * PITCH_X
-            t["y"] = y0 + ERA_PAD_TOP + r * PITCH_Y
-        zones.append({
-            "id": e["id"], "name": e["name"], "short": e["short"], "range": e["range"],
-            "desc": e["desc"], "color": e["color"], "bg": e["bg"],
-            "y": y0, "h": h, "count": len(group), "rows": rows,
-        })
-        cur_y = y0 + h + ERA_GAP
-    world_w = MARGIN_X * 2 + COLS * NODE_W + (COLS - 1) * GAP_X
-    world_h = cur_y - ERA_GAP + 26
-
-    # ---------- 连线 ----------
-    links = []
-    link_notes = {}
-    link_notes_raw = {}
     raw_link_dets = details.get("links", {})
+    link_rows = []
     for l in slim["links"]:
-        s, t = by_id.get(l["source"]), by_id.get(l["target"])
-        if s is None or t is None:
-            continue
-        code = type_idx[l["type"]]
-        links.append([s, t, code])
         key = f"{l['source']}|{l['target']}|{l['type']}"
-        note = link_notes_zh.get(key)
-        if note:
-            link_notes[f"{s}|{t}|{code}"] = note.strip()
-        raw_note = (raw_link_dets.get(key) or {}).get("details")
-        if raw_note:
-            link_notes_raw[f"{s}|{t}|{code}"] = raw_note.strip()
+        link_rows.append({
+            "source": l["source"], "target": l["target"], "type": l["type"],
+            "note": link_notes_zh.get(key, ""),
+            "raw": (raw_link_dets.get(key) or {}).get("details", ""),
+        })
 
-    # ---------- 猜题选项 ----------
-    all_idx = list(range(len(recs)))
-    for t in recs:
-        options, ans = choose_quiz_options(t, recs, all_idx)
-        clue = t.pop("quizClue")
-        zh = t["name"]
-        if (len(zh) >= 2 and zh in clue) or (len(t["nameEn"]) >= 4 and t["nameEn"].lower() in clue.lower()):
-            # 谜面剧透了答案：退回到 trouble + spark 组合，并替换答案字样
-            fallback = f"{t['trouble']} {t['spark']} 猜猜这是什么？"
-            clue = fallback.replace(zh, "它") if len(zh) >= 2 else fallback
-        t["quiz"] = {"clue": clue, "options": options, "answer": ans}
-
-    # ---------- 输出 techs.json 与 app/data.js ----------
     initial_ids = [n["id"] for n in slim["nodes"] if n["title"] in INITIAL_UNLOCKED_TITLES]
-    assert len(initial_ids) == len(INITIAL_UNLOCKED_TITLES), initial_ids
-    out = {
-        "meta": {
-            "title": "历史科技树 · 少年探索手账",
-            "source": "https://www.historicaltechtree.com/",
-            "sourceAuthor": "Étienne Fortier-Dubois",
-            "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "nodeW": NODE_W, "nodeH": NODE_H, "cols": COLS,
-            "worldW": world_w, "worldH": world_h,
-            "total": len(recs), "linkCount": len(links),
-            "initialUnlocked": [by_id[i] for i in initial_ids],
-        },
-        "eras": zones,
-        "categories": list(CATEGORY_BY_ID.values()),
-        "linkTypes": [{"id": t, "name": LINK_TYPE_ZH.get(t, t), "dep": t in DEP_TYPES} for t in types_ordered],
-        "depTypeIndices": dep_type_indices,
-        "techs": recs,
-        "links": links,
-        "linkNotes": link_notes,
-        "linkNotesRaw": link_notes_raw,
-    }
-    (ROOT / "data" / "techs.json").write_text(json.dumps(out, ensure_ascii=False))
-    js = "window.TECH_DATA = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";\n"
-    (APP / "data.js").write_text(js)
+    if len(initial_ids) != len(INITIAL_UNLOCKED_TITLES):
+        raise SystemExit(f"初始解锁缺失: {initial_ids}")
+    link_types = [{"id": t, "name": LINK_ZH.get(t, t), "dep": t in DEP_TYPES} for t in types_ordered]
+    out = finalize_tree(
+        tree_id="full",
+        title="历史科技树 · 少年探索手账",
+        source="https://www.historicaltechtree.com/",
+        source_author="Étienne Fortier-Dubois",
+        recs=recs,
+        era_defs=ERAS,
+        categories=list(CATEGORY_BY_ID.values()),
+        link_types=link_types,
+        dep_type_indices=dep_type_indices,
+        link_rows=link_rows,
+        initial_ids=initial_ids,
+    )
+    return out
 
-    # ---------- 报告 ----------
-    dup_names = [nm for nm, c in Counter(t["name"] for t in recs).items() if c > 1]
-    spoilers = [
-        t["name"] for t in recs
-        if (len(t["name"]) >= 2 and t["name"] in t["quiz"]["clue"])
-        or (len(t["nameEn"]) >= 4 and t["nameEn"].lower() in t["quiz"]["clue"].lower())
-    ]
-    print(f"节点 {len(recs)}，连线 {len(links)}，世界 {world_w}×{world_h}")
-    print("时代分布：", {z["short"]: z["count"] for z in zones})
-    print(f"data.js {len(js) / 1024:.0f} KB；同名中文 {len(dup_names)} 组；线索剧透 {len(spoilers)}")
-    print("初始解锁：", [recs[i]["name"] for i in out["meta"]["initialUnlocked"]])
+
+# ============================================================ 核心 100
+def build_core(full_out: dict) -> dict:
+    full_techs = full_out["techs"]
+    by_title = defaultdict(list)
+    for t in full_techs:
+        by_title[t["nameEn"]].append(t)
+    selected = []
+    missing = []
+    for title in CORE_100_TITLES:
+        hits = by_title.get(title, [])
+        if len(hits) != 1:
+            missing.append((title, len(hits)))
+        else:
+            selected.append(hits[0])
+    if missing:
+        raise SystemExit(f"核心100 标题匹配失败（需唯一）：{missing}")
+
+    id_by_title = {t["nameEn"]: t["id"] for t in selected}
+    year_by_title = {t["nameEn"]: t["year"] for t in selected}
+    edges = []
+    for child_title, parent_titles in CORE_100_PARENTS.items():
+        for parent_title in parent_titles:
+            if year_by_title[parent_title] > year_by_title[child_title]:
+                raise SystemExit(f"核心100 依赖向前: {parent_title} -> {child_title}")
+            edges.append({
+                "source": id_by_title[parent_title],
+                "target": id_by_title[child_title],
+                "type": "Prerequisite",
+            })
+
+    core_recs = []
+    for t in selected:
+        c = copy.deepcopy(t)
+        c["quizClue"] = t["quiz"]["clue"]
+        for k in ("idx", "x", "y", "quiz"):
+            c.pop(k, None)
+        core_recs.append(c)
+
+    initial_ids = [id_by_title[title] for title in CORE_100_ROOTS]
+    if len(initial_ids) != 3:
+        raise SystemExit(f"核心100 初始解锁异常: {initial_ids}")
+
+    out = finalize_tree(
+        tree_id="core",
+        title="历史科技树 · 核心100",
+        source="从完整版 2655 项中压缩精选的 100 个核心科技（内容复用完整版）",
+        source_author="历史科技树（原始数据 Historical Tech Tree）",
+        recs=core_recs,
+        era_defs=ERAS,
+        categories=list(CATEGORY_BY_ID.values()),
+        link_types=[{"id": "Prerequisite", "name": LINK_ZH["Prerequisite"], "dep": True}],
+        dep_type_indices=[0],
+        link_rows=edges,
+        initial_ids=initial_ids,
+        meta_extra={"derivedFrom": "full"},
+    )
+    return out
+
+
+# ============================================================ 文明2
+CIV2_CATEGORIES = [
+    {"id": "academic", "name": "学术", "emoji": "📚", "color": "#3B5B92"},
+    {"id": "applied", "name": "应用", "emoji": "🛠️", "color": "#2F7F8A"},
+    {"id": "military", "name": "军事", "emoji": "⚔️", "color": "#8C3B3B"},
+    {"id": "economic", "name": "经济", "emoji": "💰", "color": "#C07C16"},
+    {"id": "social", "name": "社会", "emoji": "🏛️", "color": "#7C4D9E"},
+]
+CIV2_CAT = {c["id"]: c for c in CIV2_CATEGORIES}
+CIV2_ERA_META = {
+    "ancient": {"name": "古代", "short": "古代", "color": "#9A6324", "bg": "#F6EDE1",
+                "desc": "字母、青铜、车轮与早期文字，文明刚刚起步。"},
+    "renaissance": {"name": "文艺复兴", "short": "文艺复兴", "color": "#3B5B92", "bg": "#EAF0FA",
+                    "desc": "哲学、航海、火药与印刷把世界连成一片。"},
+    "industrial": {"name": "工业时代", "short": "工业", "color": "#B84A39", "bg": "#FAECE9",
+                   "desc": "蒸汽机、铁路、电力与工厂彻底改变生产与生活。"},
+    "modern": {"name": "现代", "short": "现代", "color": "#1B8086", "bg": "#E5F5F6",
+               "desc": "计算机、核能、航天与基因工程走向未来。"},
+}
+CIV2_UNLOCK_LABELS = [
+    ("units", "解锁兵种"), ("improvements", "解锁建筑"), ("wonders", "解锁奇观"),
+    ("governments", "解锁政体"), ("effects", "特殊效果"),
+]
+
+
+def build_civ2() -> dict:
+    pack = load(CIV2 / "civ2_techs.json")
+    edges = load(CIV2 / "civ2_edges.json")["edges"]
+    quiz = load(CIV2 / "civ2_quiz.json", {})
+    techs = pack["technologies"]
+    ids = {t["id"] for t in techs}
+
+    # 复制本地 SVG 图标
+    dst_icons = APP / "img" / "civ2"
+    if dst_icons.exists():
+        shutil.rmtree(dst_icons)
+    shutil.copytree(CIV2 / "icons", dst_icons)
+
+    epochs = pack["metadata"]["epochs"]
+    epoch_order = {e["id"]: i for i, e in enumerate(epochs)}
+    tiers_by_epoch = defaultdict(list)
+    for t in techs:
+        tiers_by_epoch[t["epoch"]].append(t["tier"])
+    era_defs = []
+    for e in epochs:
+        m = CIV2_ERA_META[e["id"]]
+        lo, hi = min(tiers_by_epoch[e["id"]]), max(tiers_by_epoch[e["id"]])
+        era_defs.append({
+            "id": e["id"], "name": m["name"], "short": m["short"],
+            "range": f"文明2 · 第 {lo + 1}–{hi + 1} 层",
+            "desc": m["desc"], "color": m["color"], "bg": m["bg"],
+        })
+
+    def unlock_lines(t: dict) -> list[str]:
+        lines = []
+        for key, label in CIV2_UNLOCK_LABELS:
+            vals = t.get("unlocks", {}).get(key) or []
+            if vals:
+                lines.append(f"{label}：{'、'.join(vals)}")
+        if t.get("obsoletes"):
+            lines.append(f"过时淘汰：{'、'.join(t['obsoletes'])}")
+        return lines
+
+    # 计算每个 (时代, 层级) 内的顺序，再给合成 year，保证排序稳定
+    within = defaultdict(int)
+    recs = []
+    for src in techs:
+        cat = CIV2_CAT[src["category"]]
+        ep = src["epoch"]
+        tier = src["tier"]
+        k = within[(ep, tier)]
+        within[(ep, tier)] += 1
+        year = (epoch_order[ep] + 1) * 100000 + tier * 1000 + k
+        clue = quiz.get(src["id"]) or f"{src['summary_zh']} 猜猜这是什么科技？"
+        recs.append({
+            "id": src["id"],
+            "name": src["name_zh"],
+            "nameEn": src["name_en"],
+            "subtitle": "",
+            "subtitleZh": "",
+            "icon": cat["emoji"],
+            "iconImg": f"img/civ2/{src['id']}.svg",
+            "year": year,
+            "yearLabel": f"{src['epoch_zh']}时代 · 第 {tier + 1} 层",
+            "yearShort": f"第 {tier + 1} 层",
+            "era": ep,
+            "category": src["category"],
+            "type": "Civ2Tech",
+            "typeZh": "文明2科技",
+            "fields": [src["category_zh"]],
+            "subfields": [],
+            "def": src["summary_zh"],
+            "trouble": "",
+            "sparkTitle": "🌍 历史小传",
+            "spark": src["description_zh"],
+            "impactTitle": "🎮 在文明2里",
+            "impact": src["gameplay_zh"],
+            "unlockLines": unlock_lines(src),
+            "quizClue": clue,
+            "quizHint": f"它属于「{src['category_zh']}」领域，是{src['epoch_zh']}时代的科技。",
+            "img": "",
+            "iconImg": f"img/civ2/{src['id']}.svg",
+            "wiki": (src.get("assets") or {}).get("wiki_url", ""),
+            "wikiLabel": "🌐 去文明百科看更多（英文）→",
+            "inventors": [],
+            "orgs": [],
+            "location": "《席德·梅尔的文明2》",
+            "countryZh": "",
+            "countryHistZh": "",
+            "recognition": [],
+            "naturalOrigin": "",
+            "dateNote": "",
+            "detailNote": "",
+            "rawDate": "",
+            "rawDetail": "",
+            "tier": tier,
+        })
+
+    link_rows = []
+    bad_edges = []
+    for e in edges:
+        if e["source"] not in ids or e["target"] not in ids:
+            bad_edges.append(e)
+            continue
+        link_rows.append({"source": e["source"], "target": e["target"], "type": "Prerequisite"})
+    if bad_edges:
+        raise SystemExit(f"文明2 存在无效边: {bad_edges[:5]}")
+
+    initial_ids = ["alphabet", "bronze_working", "pottery"]
+    out = finalize_tree(
+        tree_id="civ2",
+        title="文明2 · 科技树",
+        source="《席德·梅尔的文明2》RULES.TXT（@CIVILIZE）+ civ2_tech_tree_data_v2 中文化数据包",
+        source_author="数据整理自《文明2》规则与文明百科",
+        recs=recs,
+        era_defs=era_defs,
+        categories=CIV2_CATEGORIES,
+        link_types=[{"id": "Prerequisite", "name": LINK_ZH["Prerequisite"], "dep": True}],
+        dep_type_indices=[0],
+        link_rows=link_rows,
+        initial_ids=initial_ids,
+        timeline_gaps=False,
+        has_real_years=False,
+        meta_extra={"game": "Sid Meier's Civilization II"},
+    )
+    return out
+
+
+def main() -> None:
+    full = build_full()
+    write_tree(full, ROOT / "data" / "techs.json", APP / "data.js", "TECH_DATA")
+    core = build_core(full)
+    write_tree(core, ROOT / "data" / "techs-core.json", APP / "data-core.js", "TECH_DATA_CORE")
+    civ2 = build_civ2()
+    write_tree(civ2, ROOT / "data" / "techs-civ2.json", APP / "data-civ2.js", "TECH_DATA_CIV2")
+    print("完成：app/data.js / data-core.js / data-civ2.js")
 
 
 if __name__ == "__main__":

@@ -166,6 +166,52 @@ button { font-family: inherit; }
 
 .preview-banner.show { display: block; }
 
+/* 科技树类型选择栏 */
+.tree-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 28;
+}
+
+.tree-switcher::-webkit-scrollbar { display: none; }
+
+.tree-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-paper);
+  color: var(--text-muted);
+  padding: 5px 13px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+}
+
+.tree-tab .tree-emoji { font-size: 13px; line-height: 1; }
+
+.tree-tab:active { transform: scale(0.96); }
+
+.tree-tab.active {
+  background: var(--text-ink);
+  border-color: var(--text-ink);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(43, 37, 32, 0.2);
+}
+
 /* =========================================
    3. 主舞台：全屏竖向科技树画布
    ========================================= */
@@ -340,6 +386,29 @@ button { font-family: inherit; }
   font-size: 17px;
   line-height: 1;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.node-icon.has-img {
+  background: transparent !important;
+  border-radius: 8px;
+}
+
+.node-icon-img {
+  width: 30px;
+  height: 30px;
+  display: block;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.inline-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-block;
+  vertical-align: -3px;
+  margin-right: 3px;
+  border-radius: 4px;
 }
 
 .node-meta {
@@ -792,7 +861,43 @@ button { font-family: inherit; }
   justify-content: center;
   font-size: 26px;
   flex-shrink: 0;
+  overflow: hidden;
 }
+
+.sheet-icon.has-img { background: transparent !important; }
+
+.sheet-icon-img {
+  width: 48px;
+  height: 48px;
+  display: block;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.detail-icon-hero {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 2px;
+}
+
+.detail-icon-hero img {
+  width: 112px;
+  height: 112px;
+  border-radius: 24px;
+  display: block;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border-soft);
+  background: #fff;
+}
+
+.unlock-line {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #3D352D;
+  margin-top: 4px;
+}
+
+.unlock-line b { color: var(--text-muted); font-size: 11.5px; }
 
 .sheet-title {
   font-size: 19px;

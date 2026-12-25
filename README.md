@@ -1,18 +1,27 @@
 # 历史科技树 · 少年探索手账
 
-面向 10 岁孩子的中文 HTML 科普应用：沿着 **2655 项科技、4922 条关联**，从 330 万年前的石器一路探索到 2025 年的人工智能。
+面向 10 岁孩子的中文 HTML 科普应用，现在包含 **3 棵可切换的科技树**：
 
-界面与玩法沿用原型《人类科技树 · 少年探索手账》，数据全部来自 [Historical Tech Tree](https://www.historicaltechtree.com/)（作者 Étienne Fortier-Dubois），是一份非官方的儿童向改编。
+| 科技树 | 节点 | 依赖连线 | 时代 | 说明 |
+|---|---|---|---|---|
+| 🌱 **核心100**（默认） | 100 | 153 | 7 | 从完整版 2655 项精选压缩的 100 个核心科技；3 个起点、100% 可达 |
+| 🏛️ **文明2** | 89 | 158 | 4（古代/文艺复兴/工业/现代） | 采用《席德·梅尔的文明2》科技树数据包，含 89 张本地 SVG 图标、历史小传、游戏内说明与解锁内容 |
+| 📚 **完整版** | 2,655 | 4,922（依赖 4,419） | 7 | Historical Tech Tree 全量数据 |
 
-**在线访问（GitHub Pages）**：<https://halida.github.io/history-tech-tree/>
+- 完整版原始数据来自 [Historical Tech Tree](https://www.historicaltechtree.com/)（作者 Étienne Fortier-Dubois），是非官方儿童向改编。
+- 文明2数据来自本地 `civ2_tech_tree_data_v2` 数据包（基于《文明2》`RULES.TXT` 规范与文明百科中文化整理），保存在 `data/civ2/`。
+- 纯本地静态站：无外部 JS/CSS/字体/CDN，所有数据、图片、图标都在 `app/` 内。
 
-源码仓库：<https://github.com/halida/history-tech-tree>
+**在线访问**：
+- Cloudflare Pages：<https://history-tech-tree.pages.dev/>
+- GitHub Pages：<https://halida.github.io/history-tech-tree/>（自动跳转到自定义域名）
+- 源码仓库：<https://github.com/halida/history-tech-tree>
 
 ## 立即体验
 
-直接双击打开 **`app/index.html`** 即可，不需要联网，也不需要安装任何东西（数据、图片、脚本都在 `app/` 里）。
+直接双击打开 **`app/index.html`** 即可，不需要联网，也不需要安装任何东西。
 
-想在手机上玩，可以在项目根目录启动本地服务器，用同一 Wi-Fi 下的手机访问电脑 IP：
+想在手机上玩，可以在项目根目录启动本地服务器：
 
 ```bash
 python3 -m http.server 8765 --bind 0.0.0.0 --directory app
@@ -21,32 +30,23 @@ python3 -m http.server 8765 --bind 0.0.0.0 --directory app
 
 ## 怎么玩
 
-- **🌳 科技树**：按 7 个时代分区的竖向科技树。拖动平移、滚轮/双指缩放；顶部时代胶囊可一键跳到对应时代。
+- **科技树类型切换栏**：顶部三个标签 `🌱 核心100` / `🏛️ 文明2` / `📚 完整版`，随时切换；每棵树有独立的解锁进度（分别存 `localStorage`），并记住上次选择。
+- **🌳 科技树**：每行最多 3 个节点的竖向树，拖动平移、滚轮/双指缩放；顶部时代胶囊可一键跳到对应时代。
   - 灰色虚线 `???`：还差前置科技才能解锁。
-  - 橙色 `未知发明`：可以挑战，点击后根据谜面从 4 个选项中猜出它；答对即解锁，解锁后自动展示详情。
-  - 右下角 `🎯`：自动跳到并聚焦下一项可探索的未知发明。
-- **⏳ 时间轴**：按年代从远到近列出全部 2655 项，支持搜索（中英文名、年份、发明家、机构、领域）、按 7 个时代筛选、只看可探索。
+  - 橙色 `未知发明`：点击后根据谜面从 4 个选项中猜出它；答对解锁并自动展示详情。
+  - 右下角 `🎯`：定位并聚焦下一项可探索的未知发明。
+- **⏳ 时间轴**：列出当前树全部项目，支持搜索、按当前树的时代筛选、只看可探索。完整版/核心100显示年份和间隔；文明2没有真实年份，改为按「时代 + 科技层级」排序并隐藏年份间隔标记。
 - **探索手账（详情抽屉）**：
-  - `💡 一句话看懂`、`😫 以前多麻烦`、`💡 灵光一现`、`🌍 改变了什么` 四段儿童向讲解；
-  - 历史图片、前置科技 / 催生了什么 / 其他关联（点击可跳转）；
-  - 探索档案：年代、类型、领域、地点、发明人、机构、荣誉、自然来源、英文名、维基百科链接；
-  - `📚 原始资料（英文）` 折叠区：保留网站原文里的年代说明、补充说明和关系备注；
-  - `🔊 朗读这段科技故事`（浏览器中文语音合成）；`⏳ 相近年份` 对照同年附近的 5 项科技。
-- **👀 家长预览**：点击后先弹出「家长验证」——随机出一道成人计算题（「折后满减」与「涨跌回本百分比」两种题型轮流出现），答对才能临时透视全部 2655 项；答错 3 次自动换题，「取消」不进入；退出预览无需验证。再点一次恢复孩子进度。
-- **↺ 重置**：清空进度，回到最初起点（打制石器、控制用火、驯化小麦）。
-- 进度自动存在浏览器 `localStorage`，刷新不丢；初始解锁 3 项，其余通过猜谜解锁。
+  - 完整版 / 核心100：`一句话看懂`、`以前多麻烦`、`灵光一现`、`改变了什么`、历史图片、前置/后续/其他关联、探索档案、英文原始资料折叠区、维基百科链接、语音朗读、相近年份对照。
+  - 文明2：`一句话看懂`、`历史小传`、`在文明2里`、`在文明2里解锁`、大号 SVG 图标、前置/后续科技、相邻科技对照、文明百科链接、语音朗读。
+- **👀 家长预览**：点击后先弹出「家长验证」——随机出一道成人计算题（「折后满减」与「涨跌回本百分比」两种题型轮流出现），答对才能透视当前树全部项目；答错 3 次自动换题，「取消」不进入；退出预览无需验证。
+- **↺ 重置**：只重置当前选中科技树的进度（核心100 回到 打制石器/控制用火/驯化小麦；文明2 回到 字母/青铜冶炼/制陶术；完整版同理）。
 
-## 数据规模
+## 核心100 的压缩方式
 
-| 项目 | 数量 |
-|---|---|
-| 科技节点 | 2,655 项（时间跨度约公元前 330 万年 – 2025 年） |
-| 网站关联 | 4,922 条（12 种关系） |
-| 科技树依赖连线 | 4,419 条（Prerequisite / Component / Improvement / Inspiration） |
-| 历史图片 | 2,655 张（本地 `app/img/`） |
-| 时代分区 | 7 个 |
-| 中文故事与猜题 | 2,655 套（每项含名称、四段讲解、猜谜线索、4 选 1 选项） |
-| 初始可探索 | 381 项（没有前置，或前置已全部解锁的科技） |
+- 100 项清单在 `scripts/core100.py` 的 `CORE_100_TITLES`（按完整版英文名精确匹配），覆盖 7 个时代：16 / 13 / 12 / 11 / 16 / 17 / 15 项。
+- 依赖关系不是自动从 2655 项里硬剪，而是手工压缩成 `CORE_100_PARENTS`：每项指向 1~2 个核心内前置，只有 3 个起点无前置；构建时校验「前置年份不晚于子项」且 100 项全部可达。
+- 名称、四段故事、图片、原始资料和猜谜线索复用完整版内容；猜题干扰项重新在当前这 100 项内生成。
 
 ## 目录结构
 
@@ -57,81 +57,74 @@ python3 -m http.server 8765 --bind 0.0.0.0 --directory app
 ├── app/                       # 可直接打开的 HTML App
 │   ├── index.html
 │   ├── style.css
-│   ├── app.js
-│   ├── data.js                # 由 scripts/build.py 生成（约 3 MB）
-│   └── img/                   # 2,655 张历史图片
+│   ├── app.js                 # 三棵树的切换、渲染与交互
+│   ├── data.js                # 完整版（约 4 MB）
+│   ├── data-core.js           # 核心100
+│   ├── data-civ2.js           # 文明2
+│   └── img/                   # 2655 张历史图片 + img/civ2/ 89 张 SVG 图标
 ├── data/
-│   ├── raw/                   # 网站原始 API 数据（slim.json / details.json）
-│   ├── enriched/
-│   │   ├── tech_content.json  # LLM 生成的 2655 条中文内容（缓存，可断点续跑）
-│   │   ├── meta_zh.json       # 国家、奖项、子领域、自然来源、条目补充说明的翻译
-│   │   └── *.log              # 生成过程日志
-│   └── techs.json             # 合并后的完整数据（与 app/data.js 内容一致）
+│   ├── raw/                   # Historical Tech Tree 原始 API 数据
+│   ├── enriched/              # LLM 中文内容缓存与翻译
+│   ├── civ2/                  # 文明2数据包：civ2_techs.json / civ2_edges.json / icons/ / civ2_quiz.json
+│   ├── techs.json             # 完整版合并数据
+│   ├── techs-core.json        # 核心100 合并数据
+│   └── techs-civ2.json        # 文明2 合并数据
 └── scripts/
-    ├── fetch_data.py          # 下载网站 API 与图片
-    ├── config.py              # 时代、领域分类、术语表、年份格式化
-    ├── llm_client.py          # 读取本机 OpenCode magpie 网关的极简客户端
-    ├── enrich_llm.py          # 为 2655 项生成中文名、四段故事、猜谜线索
+    ├── fetch_data.py          # 下载 Historical Tech Tree API 与图片
+    ├── config.py              # 完整版的时代、领域分类、术语表、年份格式化
+    ├── core100.py             # 核心100 清单与手工压缩依赖
+    ├── enrich_llm.py          # 为完整版 2655 项生成中文内容
+    ├── enrich_civ2.py         # 为文明2 89 项生成猜谜线索
     ├── translate_meta.py      # 翻译结构化元数据与备注
-    ├── build.py               # 合并数据、计算布局与猜题选项，输出 app/data.js
-    └── e2e_test.py            # 用 chromedriver 做桌面/手机端冒烟测试与截图
+    ├── build.py               # 统一构建三棵树，输出 app/data*.js
+    ├── llm_client.py          # 读取本机 OpenCode magpie 网关的极简客户端
+    └── e2e_test.py            # 用 chromedriver 做三棵树的桌面/手机端测试
 ```
 
 ## 数据来源与加工说明
 
-1. **原始数据**：来自网站的公开接口
-   - `https://www.historicaltechtree.com/api/inventions/slim`
-   - `https://www.historicaltechtree.com/api/inventions/details`
-   - 图片来自 `https://images.historicaltechtree.com/tech-images/*.webp`
-   - 原始 JSON 与图片原样保存在 `data/raw/` 与 `app/img/`，`scripts/fetch_data.py` 可重新下载。
-2. **中文内容**：通过本机 LLM 网关（OpenCode `magpie` provider 的 DeepSeek 系列模型）批量生成：
-   - 中文名称、一句话定义、以前多麻烦、灵光一现、改变了什么、猜谜线索、代表 emoji；
-   - 国家/古文明、奖项、子领域、自然来源、167 条补充说明的翻译；
-   - 猜题干扰项由 `build.py` 从同领域、年代相近的其他科技中确定性挑选，避免同名与答案包含关系。
-3. **原始英文资料**：网站里的 `dateDetails`（1079 条）、`details`（167 条）和关系备注（2177 条）保留英文原文，放在 App 详情页的「📚 原始资料（英文）」折叠区，不丢信息也方便家长/老师核对。
-4. **关系与解锁**：`Prerequisite`、`Component`、`Improvement`、`Inspiration` 四类有向关系视为「依赖」并画进科技树；其余 8 类（副产品、需求推动、淘汰、推测等）在详情页「其他关联」里展示。所有依赖边在年份上都不倒退，因此按年代排序不会出现循环。
-5. **声明**：原始科技资料版权归 Historical Tech Tree 原作者所有，本项目仅作个人/教育学习用途；中文故事与猜题由模型批量生成，个别生僻条目可能有表述偏差，欢迎对照原始数据修正。
+1. **完整版**：`https://www.historicaltechtree.com/api/inventions/slim`、`.../details` 与 `https://images.historicaltechtree.com/tech-images/*.webp`，原始 JSON 与图片在 `data/raw/`、`app/img/`；中文名、四段故事和猜谜由本机 LLM 网关批量生成。
+2. **文明2**：`data/civ2/civ2_techs.json` 提供 89 项科技的中文名、`summary_zh`、`description_zh`、`gameplay_zh`、解锁内容和 SVG 图标路径；`civ2_edges.json` 提供 158 条依赖边；`civ2_quiz.json` 是为谜题批量生成的谜面（已校验不含答案名）。构建时把「历史小传/在文明2里/解锁内容」映射到详情页，并分配合成年份（时代 + 层级）用于排序和相近对照。
+3. **核心100**：`CORE_100_TITLES` + `CORE_100_PARENTS` 定义清单与依赖；`build.py` 从完整版复制内容并重新生成布局与猜题干扰项。
+4. **依赖边**：完整版把 `Prerequisite / Component / Improvement / Inspiration` 四类关系视为依赖；核心100 与文明2统一用 `Prerequisite`。
+5. **声明**：Historical Tech Tree 与《文明2》原始资料版权归各自作者/权利人所有，本项目仅作个人教育学习用途；模型生成内容个别条目可能有偏差，欢迎对照原始数据修正。
 
-## 重新生成
+## 重新生成与部署
 
 ```bash
-# 1. 下载原始数据与图片（已存在会跳过；--force 重下 JSON）
+# 1. 下载完整版原始数据与图片（已存在会跳过）
 python3 scripts/fetch_data.py
 
-# 2. 生成中文卡片内容（断点续跑，已完成的 id 会跳过）
+# 2. 生成完整版中文卡片内容（断点续跑）
 python3 scripts/enrich_llm.py --workers 10 --batch-size 8
 
-# 3. 翻译术语表（notes 即 167 条补充说明；其余阶段按需）
+# 3. 翻译术语表
 python3 scripts/translate_meta.py --only countries,recognition,subfields,naturalOrigin,notes --workers 6
 
-# 4. 合并并生成 app/data.js
+# 4.（可选）重新生成文明2猜谜线索
+python3 scripts/enrich_civ2.py
+
+# 5. 一次生成三棵树：app/data.js / data-core.js / data-civ2.js 与 data/techs*.json
 python3 scripts/build.py
 
-# 5. 端到端冒烟测试（需系统有 chromium 和 chromedriver）
+# 6. 端到端冒烟测试
 python3 scripts/e2e_test.py --shots /tmp/opencode/htt/shots
+
+# 7. Cloudflare Pages 部署（本机 wrangler 已配置好授权）
+wrangler pages deploy app --project-name history-tech-tree --branch main --commit-dirty=true
 ```
 
 说明：
-
-- LLM 脚本默认使用 `ollama-cloud/deepseek-v4.1-flash:1214`，可用 `--model` 换成网关里的其他模型（`llm_client.py` 读取 `~/.config/opencode/opencode.json` 里 `magpie` 的 `baseURL` 与 `apiKey`，不写死密钥）。
-- `scripts/enrich_llm.py` 只重做缓存里缺失的条目；想重做某条可把它从 `data/enriched/tech_content.json` 删除后重跑。
-- 布局常量（节点 156×84、每行最多 3 列即 `COLS = 3`、行距 100、分区间距 26）在 `scripts/build.py` 与 `scripts/config.py` 中保持一致，改布局时需同时看 `app.js` 里读取的 `meta`。
-
-## 设计说明（面向 2655 项规模）
-
-- **画布布局**：为容纳 2655 个节点，把原型的手工 4 时代/24 节点布局改成「7 时代 × 3 列按年代行优先排布」的竖向网格 —— 横轴最多并排 3 个节点，世界约 564×89318 px。手机初始缩放 0.62 时整宽约 350px，正好一屏放下 3 列不横向滚动；桌面初始缩放 1.1（窄屏 0.92）居中显示。
-- **性能**：节点和依赖连线只创建、不全量重建；解锁只更新状态变化的节点；未聚焦的「可探索」节点不再逐个跑脉冲动画，避免数百个节点同时动画卡顿；时间轴卡片启用 `content-visibility: auto`。
-- **选中高亮**：原型对 24 个节点高亮整条祖先/后代链；在 2655 项里「石器」这样的元老有 1800+ 后代，因此当祖先+后代超过 60 个时只高亮直接邻居，避免整屏变色。
-- **连线密度**：默认连线半透明细线，两端都解锁后变深；选中因果链时其余连线淡出。线索剧透（谜面包含答案名）在构建时自动回退为「难题 + 原理」组合；`e2e_test.py` 校验所有 2655 个猜题选项唯一且答案下标正确。
+- LLM 脚本默认使用 `ollama-cloud/deepseek-v4.1-flash:1214`，可通过 `--model` 调整；`llm_client.py` 从本机 `~/.config/opencode/opencode.json` 的 `magpie` 配置读取地址与密钥，不写死密钥。
+- 布局常量在 `scripts/build.py`：节点 156×84、每行最多 3 列、行距 100、分区间距 26；三棵树共用同一套 3 列竖向布局，切换树时重新渲染。
+- 完整版原有 localStorage key `kids_history_tech_tree_v1` 保持不变；核心100 用 `kids_history_tech_tree_core_v1`，文明2 用 `kids_history_tech_tree_civ2_v1`，当前选中树记在 `kids_history_tech_tree_selected_v2`。
 
 ## 测试结果
 
-`scripts/e2e_test.py` 用真实 Chromium（chromedriver）分别在 1440×900 桌面和 390×844 手机视口下测试，当前 **46/46 项通过**，覆盖：
+`scripts/e2e_test.py` 用真实 Chromium（chromedriver）在 1440×900 桌面和 390×844 手机视口下测试，当前 **69/69 项通过**，覆盖：
 
-- 2655 个节点、4419 条依赖连线、每行最多 3 个节点（共 3 列）、初始 3/2655 进度与 381 项可探索；
-- 🎯 聚焦、点击可探索项出猜题、答错给领域/年代提示、答对加进度并写入 `localStorage`、自动打开详情；
-- 详情四段故事、图片、档案、英文原始资料折叠区、因果链高亮/选中、相近年份 5 项；
-- 时间轴 2655 张卡片、7 个时代筛选计数、搜索「望远镜」、只看可探索、信息时代 305 项；
-- 家长验证：点 👀 不直接进入、两种题型随机/轮流出现、答错不进入预览、连续错 3 次换题、答对进入 2655/2655 无锁定、退出无需验证、再次进入重新答题、取消不进入；
-- 重置弹窗与确认重置、缩放、时代快捷跳转；
-- 手机端无横向溢出、一屏完整放下 3 列科技树、手机端猜题→答对→详情全流程。
+- 默认核心100：100 节点 / 153 连线 / 7 时代 / 3 列布局 / 初始 3/100、可探索 4；猜题提示、解锁 → 4/100、详情四段故事、图片、独立 `localStorage`、相近年份对照、时间轴 100 项/8 筛选/搜索/只看可探索/信息时代 15 项；
+- 文明2：89 节点 / 158 连线 / 4 时代 / 5 筛选 / 无年份间隔 / 现代 28 项；SVG 图标加载；猜题 → 4/89；详情「历史小传 / 在文明2里 / 大图标」与「相邻科技对照」；
+- 完整版：2655 节点 / 4419 连线 / 3 列 / 世界 564×89318 / 初始 3/2655、可探索 381；猜题 → 4/2655；时间轴 2655 项、搜索、筛选、信息时代 305 项；家长验证全套；重置只影响完整版；
+- 三棵树进度互不影响、刷新后记住上次所选树；
+- 手机端：3 个切换标签完整可见、无横向溢出、核心100 一屏完整 3 列、文明2 详情大图标、完整版加载、家长验证弹窗适配。

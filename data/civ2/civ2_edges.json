@@ -1,0 +1,636 @@
+{
+  "edges": [
+    {
+      "source": "radio",
+      "target": "advanced_flight"
+    },
+    {
+      "source": "machine_tools",
+      "target": "advanced_flight"
+    },
+    {
+      "source": "navigation",
+      "target": "amphibious_warfare"
+    },
+    {
+      "source": "tactics",
+      "target": "amphibious_warfare"
+    },
+    {
+      "source": "mysticism",
+      "target": "astronomy"
+    },
+    {
+      "source": "mathematics",
+      "target": "astronomy"
+    },
+    {
+      "source": "theory_of_gravity",
+      "target": "atomic_theory"
+    },
+    {
+      "source": "physics",
+      "target": "atomic_theory"
+    },
+    {
+      "source": "combustion",
+      "target": "automobile"
+    },
+    {
+      "source": "steel",
+      "target": "automobile"
+    },
+    {
+      "source": "trade",
+      "target": "banking"
+    },
+    {
+      "source": "the_republic",
+      "target": "banking"
+    },
+    {
+      "source": "iron_working",
+      "target": "bridge_building"
+    },
+    {
+      "source": "construction",
+      "target": "bridge_building"
+    },
+    {
+      "source": "university",
+      "target": "chemistry"
+    },
+    {
+      "source": "medicine",
+      "target": "chemistry"
+    },
+    {
+      "source": "feudalism",
+      "target": "chivalry"
+    },
+    {
+      "source": "horseback_riding",
+      "target": "chivalry"
+    },
+    {
+      "source": "alphabet",
+      "target": "code_of_laws"
+    },
+    {
+      "source": "mobile_warfare",
+      "target": "combined_arms"
+    },
+    {
+      "source": "advanced_flight",
+      "target": "combined_arms"
+    },
+    {
+      "source": "refining",
+      "target": "combustion"
+    },
+    {
+      "source": "explosives",
+      "target": "combustion"
+    },
+    {
+      "source": "philosophy",
+      "target": "communism"
+    },
+    {
+      "source": "industrialization",
+      "target": "communism"
+    },
+    {
+      "source": "mass_production",
+      "target": "computers"
+    },
+    {
+      "source": "miniaturization",
+      "target": "computers"
+    },
+    {
+      "source": "democracy",
+      "target": "conscription"
+    },
+    {
+      "source": "metallurgy",
+      "target": "conscription"
+    },
+    {
+      "source": "masonry",
+      "target": "construction"
+    },
+    {
+      "source": "currency",
+      "target": "construction"
+    },
+    {
+      "source": "economics",
+      "target": "the_corporation"
+    },
+    {
+      "source": "industrialization",
+      "target": "the_corporation"
+    },
+    {
+      "source": "bronze_working",
+      "target": "currency"
+    },
+    {
+      "source": "banking",
+      "target": "democracy"
+    },
+    {
+      "source": "invention",
+      "target": "democracy"
+    },
+    {
+      "source": "banking",
+      "target": "economics"
+    },
+    {
+      "source": "university",
+      "target": "economics"
+    },
+    {
+      "source": "metallurgy",
+      "target": "electricity"
+    },
+    {
+      "source": "magnetism",
+      "target": "electricity"
+    },
+    {
+      "source": "the_corporation",
+      "target": "electronics"
+    },
+    {
+      "source": "electricity",
+      "target": "electronics"
+    },
+    {
+      "source": "the_wheel",
+      "target": "engineering"
+    },
+    {
+      "source": "construction",
+      "target": "engineering"
+    },
+    {
+      "source": "recycling",
+      "target": "environmentalism"
+    },
+    {
+      "source": "space_flight",
+      "target": "environmentalism"
+    },
+    {
+      "source": "communism",
+      "target": "espionage"
+    },
+    {
+      "source": "democracy",
+      "target": "espionage"
+    },
+    {
+      "source": "gunpowder",
+      "target": "explosives"
+    },
+    {
+      "source": "chemistry",
+      "target": "explosives"
+    },
+    {
+      "source": "warrior_code",
+      "target": "feudalism"
+    },
+    {
+      "source": "monarchy",
+      "target": "feudalism"
+    },
+    {
+      "source": "combustion",
+      "target": "flight"
+    },
+    {
+      "source": "theory_of_gravity",
+      "target": "flight"
+    },
+    {
+      "source": "monotheism",
+      "target": "fundamentalism"
+    },
+    {
+      "source": "conscription",
+      "target": "fundamentalism"
+    },
+    {
+      "source": "nuclear_power",
+      "target": "fusion_power"
+    },
+    {
+      "source": "superconductor",
+      "target": "fusion_power"
+    },
+    {
+      "source": "medicine",
+      "target": "genetic_engineering"
+    },
+    {
+      "source": "the_corporation",
+      "target": "genetic_engineering"
+    },
+    {
+      "source": "communism",
+      "target": "guerrilla_warfare"
+    },
+    {
+      "source": "tactics",
+      "target": "guerrilla_warfare"
+    },
+    {
+      "source": "invention",
+      "target": "gunpowder"
+    },
+    {
+      "source": "iron_working",
+      "target": "gunpowder"
+    },
+    {
+      "source": "railroad",
+      "target": "industrialization"
+    },
+    {
+      "source": "banking",
+      "target": "industrialization"
+    },
+    {
+      "source": "engineering",
+      "target": "invention"
+    },
+    {
+      "source": "literacy",
+      "target": "invention"
+    },
+    {
+      "source": "bronze_working",
+      "target": "iron_working"
+    },
+    {
+      "source": "warrior_code",
+      "target": "iron_working"
+    },
+    {
+      "source": "mass_production",
+      "target": "labor_union"
+    },
+    {
+      "source": "guerrilla_warfare",
+      "target": "labor_union"
+    },
+    {
+      "source": "mass_production",
+      "target": "the_laser"
+    },
+    {
+      "source": "nuclear_power",
+      "target": "the_laser"
+    },
+    {
+      "source": "chivalry",
+      "target": "leadership"
+    },
+    {
+      "source": "gunpowder",
+      "target": "leadership"
+    },
+    {
+      "source": "writing",
+      "target": "literacy"
+    },
+    {
+      "source": "code_of_laws",
+      "target": "literacy"
+    },
+    {
+      "source": "steel",
+      "target": "machine_tools"
+    },
+    {
+      "source": "tactics",
+      "target": "machine_tools"
+    },
+    {
+      "source": "iron_working",
+      "target": "magnetism"
+    },
+    {
+      "source": "physics",
+      "target": "magnetism"
+    },
+    {
+      "source": "alphabet",
+      "target": "map_making"
+    },
+    {
+      "source": "automobile",
+      "target": "mass_production"
+    },
+    {
+      "source": "the_corporation",
+      "target": "mass_production"
+    },
+    {
+      "source": "alphabet",
+      "target": "mathematics"
+    },
+    {
+      "source": "masonry",
+      "target": "mathematics"
+    },
+    {
+      "source": "philosophy",
+      "target": "medicine"
+    },
+    {
+      "source": "trade",
+      "target": "medicine"
+    },
+    {
+      "source": "gunpowder",
+      "target": "metallurgy"
+    },
+    {
+      "source": "university",
+      "target": "metallurgy"
+    },
+    {
+      "source": "machine_tools",
+      "target": "miniaturization"
+    },
+    {
+      "source": "electronics",
+      "target": "miniaturization"
+    },
+    {
+      "source": "automobile",
+      "target": "mobile_warfare"
+    },
+    {
+      "source": "tactics",
+      "target": "mobile_warfare"
+    },
+    {
+      "source": "ceremonial_burial",
+      "target": "monarchy"
+    },
+    {
+      "source": "code_of_laws",
+      "target": "monarchy"
+    },
+    {
+      "source": "philosophy",
+      "target": "monotheism"
+    },
+    {
+      "source": "polytheism",
+      "target": "monotheism"
+    },
+    {
+      "source": "ceremonial_burial",
+      "target": "mysticism"
+    },
+    {
+      "source": "seafaring",
+      "target": "navigation"
+    },
+    {
+      "source": "astronomy",
+      "target": "navigation"
+    },
+    {
+      "source": "mass_production",
+      "target": "nuclear_fission"
+    },
+    {
+      "source": "atomic_theory",
+      "target": "nuclear_fission"
+    },
+    {
+      "source": "nuclear_fission",
+      "target": "nuclear_power"
+    },
+    {
+      "source": "electronics",
+      "target": "nuclear_power"
+    },
+    {
+      "source": "mysticism",
+      "target": "philosophy"
+    },
+    {
+      "source": "literacy",
+      "target": "philosophy"
+    },
+    {
+      "source": "literacy",
+      "target": "physics"
+    },
+    {
+      "source": "navigation",
+      "target": "physics"
+    },
+    {
+      "source": "refining",
+      "target": "plastics"
+    },
+    {
+      "source": "space_flight",
+      "target": "plastics"
+    },
+    {
+      "source": "horseback_riding",
+      "target": "polytheism"
+    },
+    {
+      "source": "ceremonial_burial",
+      "target": "polytheism"
+    },
+    {
+      "source": "flight",
+      "target": "radio"
+    },
+    {
+      "source": "electricity",
+      "target": "radio"
+    },
+    {
+      "source": "steam_engine",
+      "target": "railroad"
+    },
+    {
+      "source": "bridge_building",
+      "target": "railroad"
+    },
+    {
+      "source": "mass_production",
+      "target": "recycling"
+    },
+    {
+      "source": "democracy",
+      "target": "recycling"
+    },
+    {
+      "source": "chemistry",
+      "target": "refining"
+    },
+    {
+      "source": "the_corporation",
+      "target": "refining"
+    },
+    {
+      "source": "sanitation",
+      "target": "refrigeration"
+    },
+    {
+      "source": "electricity",
+      "target": "refrigeration"
+    },
+    {
+      "source": "code_of_laws",
+      "target": "the_republic"
+    },
+    {
+      "source": "literacy",
+      "target": "the_republic"
+    },
+    {
+      "source": "mobile_warfare",
+      "target": "robotics"
+    },
+    {
+      "source": "computers",
+      "target": "robotics"
+    },
+    {
+      "source": "advanced_flight",
+      "target": "rocketry"
+    },
+    {
+      "source": "electronics",
+      "target": "rocketry"
+    },
+    {
+      "source": "medicine",
+      "target": "sanitation"
+    },
+    {
+      "source": "engineering",
+      "target": "sanitation"
+    },
+    {
+      "source": "pottery",
+      "target": "seafaring"
+    },
+    {
+      "source": "map_making",
+      "target": "seafaring"
+    },
+    {
+      "source": "computers",
+      "target": "space_flight"
+    },
+    {
+      "source": "rocketry",
+      "target": "space_flight"
+    },
+    {
+      "source": "superconductor",
+      "target": "stealth"
+    },
+    {
+      "source": "robotics",
+      "target": "stealth"
+    },
+    {
+      "source": "physics",
+      "target": "steam_engine"
+    },
+    {
+      "source": "invention",
+      "target": "steam_engine"
+    },
+    {
+      "source": "electricity",
+      "target": "steel"
+    },
+    {
+      "source": "industrialization",
+      "target": "steel"
+    },
+    {
+      "source": "the_laser",
+      "target": "superconductor"
+    },
+    {
+      "source": "plastics",
+      "target": "superconductor"
+    },
+    {
+      "source": "conscription",
+      "target": "tactics"
+    },
+    {
+      "source": "leadership",
+      "target": "tactics"
+    },
+    {
+      "source": "feudalism",
+      "target": "theology"
+    },
+    {
+      "source": "monotheism",
+      "target": "theology"
+    },
+    {
+      "source": "astronomy",
+      "target": "theory_of_gravity"
+    },
+    {
+      "source": "university",
+      "target": "theory_of_gravity"
+    },
+    {
+      "source": "currency",
+      "target": "trade"
+    },
+    {
+      "source": "code_of_laws",
+      "target": "trade"
+    },
+    {
+      "source": "mathematics",
+      "target": "university"
+    },
+    {
+      "source": "philosophy",
+      "target": "university"
+    },
+    {
+      "source": "horseback_riding",
+      "target": "the_wheel"
+    },
+    {
+      "source": "alphabet",
+      "target": "writing"
+    },
+    {
+      "source": "fusion_power",
+      "target": "future_technology"
+    },
+    {
+      "source": "recycling",
+      "target": "future_technology"
+    }
+  ]
+}

@@ -5,19 +5,15 @@
 (function () {
   'use strict';
 
-  const DATA = window.TECH_DATA;
-  const META = DATA.meta;
-  const TECHS = DATA.techs;
-  const TOTAL = TECHS.length;
-  const NODE_W = META.nodeW, NODE_H = META.nodeH;
-  const WORLD_W = META.worldW, WORLD_H = META.worldH;
-
-  const ERAS = DATA.eras;
-  const ERA_BY_ID = Object.fromEntries(ERAS.map(e => [e.id, e]));
-  const CATS = Object.fromEntries(DATA.categories.map(c => [c.id, c]));
-  const LINK_TYPES = DATA.linkTypes;
-  const DEP_FLAG = LINK_TYPES.map(t => !!t.dep);
-  const DEP_TYPE_IDXS = DATA.depTypeIndices;
+  const TREE_DEFS = [
+    { id: 'core', label: '核心100', emoji: '🌱', title: '历史科技树 · 核心100',
+      desc: '从完整版精选 100 个核心科技', global: 'TECH_DATA_CORE', storageKey: 'kids_history_tech_tree_core_v1' },
+    { id: 'civ2', label: '文明2', emoji: '🏛️', title: '文明2 · 科技树',
+      desc: '《文明2》89 项经典科技', global: 'TECH_DATA_CIV2', storageKey: 'kids_history_tech_tree_civ2_v1' },
+    { id: 'full', label: '完整版', emoji: '📚', title: '历史科技树 · 完整版',
+      desc: '2655 项完整科技史', global: 'TECH_DATA', storageKey: 'kids_history_tech_tree_v1' },
+  ];
+  const SELECTED_TREE_KEY = 'kids_history_tech_tree_selected_v2';
   const TYPE_GLYPH = {
     'Prerequisite': '🔗', 'Component': '🧩', 'Improvement': '⬆️', 'Inspiration': '✨',
     'Byproduct': '♻️', 'Induced demand': '📈', 'Response': '↩️', 'Obsolescence': '🪦',
@@ -25,42 +21,142 @@
     'Alternate design': '🔀'
   };
 
-  const BY_ID = new Map();
-  TECHS.forEach(t => BY_ID.set(t.id, t));
+  // 当前选中的科技树数据（切换树时整体替换）
+  let currentTreeId = 'core';
+  let DATA, META, TECHS, TOTAL, NODE_W, NODE_H, WORLD_W, WORLD_H;
+  let ERAS, ERA_BY_ID, CATS, LINK_TYPES, DEP_FLAG, DEP_TYPE_IDXS;
+  let BY_ID, INCOMING, OUTGOING, DEP_IN, DEP_OUT, LINKS, DEP_LINKS, LINK_NOTES_RAW;
+  let INITIAL_IDS, ALL_IDS, STORAGE_KEY;
+  let nodeEls = [], edgeEls = [];
 
-  // 关系图（下标）
-  const INCOMING = TECHS.map(() => []);
-  const OUTGOING = TECHS.map(() => []);
-  const DEP_IN = TECHS.map(() => []);
-  const DEP_OUT = TECHS.map(() => []);
-  const LINKS = DATA.links.map(([s, t, c], i) => {
-    const l = { s, t, c, i };
-    INCOMING[t].push(l);
-    OUTGOING[s].push(l);
-    if (DEP_FLAG[c]) { DEP_IN[t].push(s); DEP_OUT[s].push(t); }
-    return l;
-  });
-  const DEP_LINKS = LINKS.filter(l => DEP_FLAG[l.c]);
-  const LINK_NOTES_RAW = DATA.linkNotesRaw || {};
+  function loadTreeData(treeId) {
+    const def = TREE_DEFS.find(d => d.id === treeId) || TREE_DEFS[0];
+    const raw = window[def.global];
+    if (!raw) throw new Error(`缺少科技树数据：${def.global}`);
+    DATA = raw;
+    META = DATA.meta;
+    TECHS = DATA.techs;
+    TOTAL = TECHS.length;
+    NODE_W = META.nodeW; NODE_H = META.nodeH;
+    WORLD_W = META.worldW; WORLD_H = META.worldH;
+    ERAS = DATA.eras;
+    ERA_BY_ID = Object.fromEntries(ERAS.map(e => [e.id, e]));
+    CATS = Object.fromEntries(DATA.categories.map(c => [c.id, c]));
+    LINK_TYPES = DATA.linkTypes;
+    DEP_FLAG = LINK_TYPES.map(t => !!t.dep);
+    DEP_TYPE_IDXS = DATA.depTypeIndices;
+    BY_ID = new Map();
+    TECHS.forEach(t => BY_ID.set(t.id, t));
 
-  const INITIAL_IDS = META.initialUnlocked.map(i => TECHS[i].id);
-  const ALL_IDS = new Set(TECHS.map(t => t.id));
-  const STORAGE_KEY = 'kids_history_tech_tree_v1';
+    INCOMING = TECHS.map(() => []);
+    OUTGOING = TECHS.map(() => []);
+    DEP_IN = TECHS.map(() => []);
+    DEP_OUT = TECHS.map(() => []);
+    LINKS = DATA.links.map(([s, t, c], i) => {
+      const l = { s, t, c, i };
+      INCOMING[t].push(l);
+      OUTGOING[s].push(l);
+      if (DEP_FLAG[c]) { DEP_IN[t].push(s); DEP_OUT[s].push(t); }
+      return l;
+    });
+    DEP_LINKS = LINKS.filter(l => DEP_FLAG[l.c]);
+    LINK_NOTES_RAW = DATA.linkNotesRaw || {};
+    INITIAL_IDS = META.initialUnlocked.map(i => TECHS[i].id);
+    ALL_IDS = new Set(TECHS.map(t => t.id));
+    STORAGE_KEY = def.storageKey;
+    nodeEls = new Array(TECHS.length);
+    edgeEls = new Array(DEP_LINKS.length);
+    activeEraPill = null;
 
-  // 搜索文本（只算一次）
-  TECHS.forEach(t => {
-    t._search = [
-      t.name, t.nameEn, t.subtitle, t.subtitleZh, t.yearLabel, t.yearShort,
-      (t.fields || []).join(' '), (t.inventors || []).join(' '), (t.orgs || []).join(' '),
-      (CATS[t.category] || {}).name || ''
-    ].join(' ').toLowerCase();
-  });
+    // 搜索文本（每棵树只算一次）
+    TECHS.forEach(t => {
+      t._search = [
+        t.name, t.nameEn, t.subtitle, t.subtitleZh, t.yearLabel, t.yearShort,
+        (t.fields || []).join(' '), (t.inventors || []).join(' '), (t.orgs || []).join(' '),
+        (t.unlockLines || []).join(' '), (CATS[t.category] || {}).name || ''
+      ].join(' ').toLowerCase();
+    });
+  }
+
+  function initTreeSwitcher() {
+    const box = document.getElementById('tree-switcher');
+    box.innerHTML = TREE_DEFS.map(d =>
+      `<button class="tree-tab" role="tab" data-tree="${d.id}" title="${esc(d.desc)}" onclick="switchTree('${d.id}')">` +
+      `<span class="tree-emoji">${d.emoji}</span>${esc(d.label)}</button>`
+    ).join('');
+  }
+
+  function updateTreeSwitcher() {
+    document.querySelectorAll('.tree-tab').forEach(btn => {
+      const active = btn.dataset.tree === currentTreeId;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  function switchTree(treeId, force) {
+    const def = TREE_DEFS.find(d => d.id === treeId);
+    if (!def) return;
+    if (!force && treeId === currentTreeId) return;
+
+    // 关闭旧树的弹窗/抽屉状态
+    stopSpeech();
+    clearTimeout(quizTimer);
+    clearTimeout(searchTimer);
+    closeParentVerify();
+    document.getElementById('sheet-backdrop').classList.remove('show');
+    document.getElementById('bottom-sheet').classList.remove('open');
+    document.getElementById('reset-modal').classList.remove('show');
+    sheetMode = null;
+    currentSheetTech = null;
+    selectedNodeId = null;
+    focusedAvailId = null;
+    isParentPreview = false;
+    document.getElementById('btn-eye').classList.remove('active-eye');
+    document.getElementById('preview-banner').classList.remove('show');
+
+    currentTreeId = def.id;
+    try { localStorage.setItem(SELECTED_TREE_KEY, def.id); } catch (e) { /* 忽略 */ }
+    loadTreeData(def.id);
+    loadProgress();
+    updateTreeSwitcher();
+    document.title = def.title;
+
+    tlFilter = 'all';
+    tlAvailOnly = false;
+    tlQuery = '';
+    const search = document.getElementById('tl-search');
+    if (search) {
+      search.value = '';
+      search.placeholder = META.hasRealYears === false
+        ? '🔍 搜索科技名称、类别、层级…'
+        : '🔍 搜索科技名称、年份、发明家…';
+    }
+    document.getElementById('tl-avail-toggle').classList.remove('active');
+
+    initTexts();
+    initCanvasSize();
+    initEraJump();
+    initTimelineFilters();
+    renderEraZones();
+    buildEdges();
+    buildNodes();
+    updateTreeAvailability();
+    if (currentView === 'timeline') {
+      renderTimeline();
+      needCameraReset = true;
+    } else {
+      resetCamera();
+      needCameraReset = false;
+    }
+  }
 
   /* =========================================
      状态
      ========================================= */
-  let savedUnlocked = new Set(INITIAL_IDS);
+  let savedUnlocked = new Set();
   let isParentPreview = false;
+  let needCameraReset = false;
   let selectedNodeId = null;
   let currentView = 'tree';
   let tlFilter = 'all';
@@ -74,14 +170,11 @@
   let verifyQuestion = null;
   let verifyAttempts = 0;
   let verifyTurn = 0;
+  let activeEraPill = null;
 
   let cam = { x: 0, y: 0, scale: 0.72 };
   let dragState = { active: false, startX: 0, startY: 0, moved: false };
   let pinchState = { active: false, startDist: 0, startScale: 1 };
-
-  const nodeEls = new Array(TECHS.length);
-  const edgeEls = new Array(DEP_LINKS.length);
-  let activeEraPill = null;
 
   /* =========================================
      工具函数
@@ -99,6 +192,7 @@
   }
 
   function loadProgress() {
+    savedUnlocked = new Set(INITIAL_IDS);
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -137,6 +231,13 @@
   }
 
   function catOf(tech) { return CATS[tech.category] || { name: '', color: '#706559', emoji: '✨' }; }
+
+  function iconNameHtml(tech) {
+    if (tech.iconImg) {
+      return `<img class="inline-icon" src="${esc(tech.iconImg)}" alt="">${esc(tech.name)}`;
+    }
+    return `${esc(tech.icon)} ${esc(tech.name)}`;
+  }
 
   function formatGap(y1, y2) {
     const diff = Math.abs(y2 - y1);
@@ -222,9 +323,12 @@
     const cat = catOf(tech);
     const era = ERA_BY_ID[tech.era];
     if (state === 'unlocked') {
+      const iconHtml = tech.iconImg
+        ? `<img class="node-icon-img" src="${esc(tech.iconImg)}" alt="">`
+        : esc(tech.icon);
       return `
         <div class="node-top">
-          <div class="node-icon" style="background:${cat.color}1F;color:${cat.color}">${esc(tech.icon)}</div>
+          <div class="node-icon${tech.iconImg ? ' has-img' : ''}" style="${tech.iconImg ? '' : `background:${cat.color}1F;color:${cat.color}`}">${iconHtml}</div>
           <div class="node-meta">
             <div class="node-name">${esc(tech.name)}</div>
             <div class="node-sub">${esc(tech.yearShort)}</div>
@@ -434,14 +538,15 @@
       return;
     }
     const filtering = tlFilter !== 'all' || tlAvailOnly || tokens.length > 0;
+    const orderHint = META.hasRealYears === false ? '按科技层级从低到高排列' : '按时间从远到近排列';
     noteEl.textContent = filtering
       ? `找到 ${formatOne(filtered.length)} 项科技（共 ${formatOne(TOTAL)} 项）`
-      : `共 ${formatOne(TOTAL)} 项科技 · 按时间从远到近排列 · 橙色卡片可以答题解锁`;
+      : `共 ${formatOne(TOTAL)} 项科技 · ${orderHint} · 橙色卡片可以答题解锁`;
 
     const html = [];
     for (let i = 0; i < filtered.length; i++) {
       const t = filtered[i];
-      if (i > 0) {
+      if (i > 0 && META.timelineGaps !== false) {
         const prev = filtered[i - 1];
         const diff = t.year - prev.year;
         if (diff >= 10) {
@@ -454,8 +559,8 @@
       const cardCls = st === 'unlocked' ? '' : (st === 'available' ? 'tl-avail' : 'tl-locked');
       let titleHtml, descHtml;
       if (st === 'unlocked') {
-        titleHtml = `${esc(t.icon)} ${esc(t.name)}`;
-        descHtml = esc(t.impact);
+        titleHtml = iconNameHtml(t);
+        descHtml = esc(t.impact || t.def || '');
       } else if (st === 'available') {
         titleHtml = `❓ 未知发明 <span style="font-size:11px; color:#B57210;">(点击答题解锁)</span>`;
         const deps = DEP_IN[t.idx].map(p => TECHS[p].name);
@@ -474,7 +579,7 @@
             <div class="tl-title">${titleHtml}</div>
             <div class="tl-desc">${descHtml}</div>
           </div>
-          <button class="tl-nearby-btn" data-nearby="${t.id}">相近年份</button>
+          <button class="tl-nearby-btn" data-nearby="${t.id}">${META.hasRealYears === false ? '相邻科技' : '相近年份'}</button>
         </div>`);
     }
     listEl.innerHTML = html.join('');
@@ -512,11 +617,31 @@
   function relChipHtml(other, active, typeCode, soft) {
     const st = stateOf(other, active);
     const label = st === 'unlocked'
-      ? `${other.icon} ${other.name}`
+      ? iconNameHtml(other)
       : (st === 'available' ? '❓ 未知发明（可探索）' : '🔒 ???');
     const glyph = TYPE_GLYPH[LINK_TYPES[typeCode].id] || '🔗';
     const prefix = soft ? `${glyph} ${esc(LINK_TYPES[typeCode].name)}：` : `${glyph} `;
-    return `<button class="rel-chip${soft ? ' soft' : ''}" onclick="handleTechClick(byId('${other.id}'))">${prefix}${esc(label)}</button>`;
+    return `<button class="rel-chip${soft ? ' soft' : ''}" onclick="handleTechClick(byId('${other.id}'))">${prefix}${label}</button>`;
+  }
+
+  function setSheetEmoji(icon, bg) {
+    const el = document.getElementById('sh-icon');
+    el.classList.remove('has-img');
+    el.textContent = icon;
+    el.style.background = bg;
+  }
+
+  function setSheetTechIcon(tech, bg) {
+    const el = document.getElementById('sh-icon');
+    if (tech.iconImg) {
+      el.classList.add('has-img');
+      el.innerHTML = `<img class="sheet-icon-img" src="${esc(tech.iconImg)}" alt="">`;
+      el.style.background = 'transparent';
+    } else {
+      el.classList.remove('has-img');
+      el.textContent = tech.icon;
+      el.style.background = bg;
+    }
   }
 
   // 底部抽屉：已解锁科技详情
@@ -529,10 +654,12 @@
     const cat = catOf(tech);
     const active = getActiveUnlocked();
 
-    document.getElementById('sh-icon').textContent = tech.icon;
-    document.getElementById('sh-icon').style.background = era.bg;
+    setSheetTechIcon(tech, era.bg);
     document.getElementById('sh-title').textContent = tech.name;
-    document.getElementById('sh-sub').textContent = `${tech.yearLabel} · ${era.name} · ${cat.name}`;
+    const subParts = [tech.yearLabel];
+    if (!tech.yearLabel.includes(era.name)) subParts.push(era.name);
+    if (cat.name) subParts.push(cat.name);
+    document.getElementById('sh-sub').textContent = subParts.join(' · ');
 
     const depInLinks = INCOMING[tech.idx].filter(l => DEP_FLAG[l.c]);
     const depOutLinks = OUTGOING[tech.idx].filter(l => DEP_FLAG[l.c]);
@@ -586,7 +713,9 @@
     const notes = [];
     if (tech.dateNote) notes.push(`<div class="archive-note"><b>📅 年代小注</b>${esc(tech.dateNote)}</div>`);
     if (tech.detailNote) notes.push(`<div class="archive-note"><b>📝 补充说明</b>${esc(tech.detailNote)}</div>`);
-    const wikiHtml = tech.wiki ? `<a class="wiki-link" href="${esc(tech.wiki)}" target="_blank" rel="noopener">🌐 去维基百科看更多（英文）→</a>` : '';
+    const wikiHtml = tech.wiki
+      ? `<a class="wiki-link" href="${esc(tech.wiki)}" target="_blank" rel="noopener">${esc(tech.wikiLabel || '🌐 去维基百科看更多（英文）→')}</a>`
+      : '';
 
     // 原始英文资料（折叠展示，保证网站上的备注信息不丢）
     const rawBlocks = [];
@@ -604,21 +733,36 @@
       ? `<details class="raw-details"><summary>📚 原始资料（英文，来自科技树网站）</summary>${rawBlocks.join('')}${relNotes.join('')}</details>`
       : '';
 
-    document.getElementById('sh-body').innerHTML = `
-      <button class="speech-btn" id="btn-speech" onclick="toggleSpeech()">🔊 朗读这段科技故事</button>
-      <img class="detail-img" src="${esc(tech.img)}" alt="${esc(tech.name)}" loading="lazy" onerror="this.style.display='none'">
-      <div class="story-box def-box"><h4>💡 一句话看懂</h4><p>${esc(tech.def)}</p></div>
-      <div class="story-box"><h4>😫 以前多麻烦</h4><p>${esc(tech.trouble)}</p></div>
-      <div class="story-box"><h4>💡 灵光一现</h4><p>${esc(tech.spark)}</p></div>
+    const heroHtml = tech.img
+      ? `<img class="detail-img" src="${esc(tech.img)}" alt="${esc(tech.name)}" loading="lazy" onerror="this.style.display='none'">`
+      : (tech.iconImg ? `<div class="detail-icon-hero"><img src="${esc(tech.iconImg)}" alt="${esc(tech.name)}"></div>` : '');
+    const storyBoxes = [];
+    storyBoxes.push(`<div class="story-box def-box"><h4>💡 一句话看懂</h4><p>${esc(tech.def)}</p></div>`);
+    if (tech.trouble) storyBoxes.push(`<div class="story-box"><h4>😫 以前多麻烦</h4><p>${esc(tech.trouble)}</p></div>`);
+    if (tech.spark) storyBoxes.push(`<div class="story-box"><h4>${esc(tech.sparkTitle || '💡 灵光一现')}</h4><p>${esc(tech.spark)}</p></div>`);
+    const impactPara = tech.impact ? `<p>${esc(tech.impact)}</p>` : '';
+    storyBoxes.push(`
       <div class="story-box">
-        <h4>🌍 改变了什么</h4>
-        <p>${esc(tech.impact)}</p>
+        <h4>${esc(tech.impactTitle || '🌍 改变了什么')}</h4>
+        ${impactPara}
         <div class="rel-label">前置科技：</div>
         <div class="rel-row">${preHtml}</div>
         <div class="rel-label">催生了什么：</div>
         <div class="rel-row">${nextHtml}</div>
         ${otherHtml}
-      </div>
+      </div>`);
+    const unlockHtml = (tech.unlockLines && tech.unlockLines.length)
+      ? `<div class="story-box"><h4>🎁 在文明2里解锁</h4>${tech.unlockLines.map(l => `<div class="unlock-line">${esc(l)}</div>`).join('')}</div>`
+      : '';
+    const nearbyLabel = META.hasRealYears === false
+      ? '⏳ 查看与它相邻的科技'
+      : `⏳ 查看「${esc(tech.yearShort)}」前后相近年份的科技`;
+
+    document.getElementById('sh-body').innerHTML = `
+      <button class="speech-btn" id="btn-speech" onclick="toggleSpeech()">🔊 朗读这段科技故事</button>
+      ${heroHtml}
+      ${storyBoxes.join('')}
+      ${unlockHtml}
       <div class="story-box">
         <h4>🗂️ 探索档案</h4>
         ${archiveHtml}
@@ -627,7 +771,7 @@
         ${rawDetails}
       </div>
       <button class="rel-chip wide" onclick="openNearbySheet('${tech.id}')">
-        ⏳ 查看「${esc(tech.yearShort)}」前后相近年份的科技
+        ${nearbyLabel}
       </button>
     `;
     openSheet();
@@ -645,8 +789,7 @@
     const deps = DEP_IN[tech.idx].map(p => TECHS[p].name);
     const preNames = deps.length ? `由「${deps.slice(0, 2).join(' + ')}${deps.length > 2 ? ' 等' : ''}」引发` : '一场从零开始的探索';
 
-    document.getElementById('sh-icon').textContent = '❓';
-    document.getElementById('sh-icon').style.background = '#FFF0CC';
+    setSheetEmoji('❓', '#FFF0CC');
     document.getElementById('sh-title').textContent = '未知发明挑战';
     document.getElementById('sh-sub').textContent = `${era.name} · ${preNames}`;
 
@@ -698,7 +841,7 @@
       btn.classList.add('wrong');
       hintEl.style.color = '#C94A4A';
       const cat = catOf(tech);
-      hintEl.textContent = `💡 小提示：它属于「${cat.name}」领域，出现在${tech.yearLabel}左右。`;
+      hintEl.textContent = `💡 小提示：${tech.quizHint || `它属于「${cat.name}」领域，出现在${tech.yearLabel}左右。`}`;
       setTimeout(() => btn.classList.remove('wrong'), 380);
     }
   }
@@ -724,22 +867,39 @@
     }
     const nearby = [target, ...nearest.map(([, i]) => TECHS[i])].sort((a, b) => a.year - b.year || a.idx - b.idx);
 
-    document.getElementById('sh-icon').textContent = '⏳';
-    document.getElementById('sh-icon').style.background = '#EAF0FA';
-    document.getElementById('sh-title').textContent = '相近年份科技对照';
-    document.getElementById('sh-sub').textContent = `围绕 ${target.yearShort} 的人类发明`;
+    setSheetEmoji('⏳', '#EAF0FA');
+    const noYears = META.hasRealYears === false;
+    document.getElementById('sh-title').textContent = noYears ? '相邻科技对照' : '相近年份科技对照';
+    document.getElementById('sh-sub').textContent = noYears
+      ? `围绕「${target.name}」的相邻科技`
+      : `围绕 ${target.yearShort} 的人类发明`;
 
     const era = ERA_BY_ID[target.era];
+    const eraIdx = id => ERAS.findIndex(e => e.id === id);
     const itemsHtml = nearby.map(t => {
       const st = stateOf(t, active);
-      const name = st === 'unlocked' ? `${t.icon} ${t.name}` : (st === 'available' ? '❓ 未知发明（可探索）' : '🔒 ???');
+      const nameHtml = st === 'unlocked'
+        ? iconNameHtml(t)
+        : (st === 'available' ? '❓ 未知发明（可探索）' : '🔒 ???');
       const diff = t.year - target.year;
-      const plainGap = formatGap(0, diff).replace('间隔约 ', '').replace('间隔 ', '').replace('⚡ ', '');
-      const diffLabel = diff === 0 ? '当前节点' : (diff > 0 ? `晚 ${plainGap}` : `早 ${plainGap}`);
+      let diffLabel;
+      if (diff === 0) {
+        diffLabel = '当前节点';
+      } else if (noYears && typeof t.tier === 'number' && typeof target.tier === 'number') {
+        const de = eraIdx(t.era) - eraIdx(target.era);
+        if (de !== 0) diffLabel = de > 0 ? `晚 ${de} 个时代` : `早 ${-de} 个时代`;
+        else {
+          const dt = t.tier - target.tier;
+          diffLabel = dt === 0 ? '同层' : (dt > 0 ? `晚 ${dt} 层` : `早 ${-dt} 层`);
+        }
+      } else {
+        const plainGap = formatGap(0, diff).replace('间隔约 ', '').replace('间隔 ', '').replace('⚡ ', '');
+        diffLabel = diff > 0 ? `晚 ${plainGap}` : `早 ${plainGap}`;
+      }
       return `
         <div class="nearby-item ${t.id === target.id ? 'current' : ''}" onclick="handleTechClick(byId('${t.id}'))">
           <div>
-            <div style="font-size:14px; font-weight:800;">${esc(name)}</div>
+            <div style="font-size:14px; font-weight:800;">${nameHtml}</div>
             <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${esc(t.yearLabel)}</div>
           </div>
           <span style="font-size:11px; font-weight:800; color:var(--text-muted); background:#fff; padding:3px 8px; border-radius:99px; border:1px solid var(--border-soft); white-space:nowrap;">${esc(diffLabel)}</span>
@@ -781,7 +941,17 @@
   let isSpeaking = false;
 
   function speechText(t) {
-    return `${t.name}，${t.yearLabel}。${t.def} 以前多麻烦：${t.trouble} 灵光一现：${t.spark} 改变了什么：${t.impact}`;
+    let text = `${t.name}，${t.yearLabel}。${t.def} `;
+    if (t.trouble) text += `以前多麻烦：${t.trouble} `;
+    if (t.spark) {
+      const title = (t.sparkTitle || '灵光一现').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim();
+      text += `${title}：${t.spark} `;
+    }
+    if (t.impact) {
+      const title = (t.impactTitle || '改变了什么').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim();
+      text += `${title}：${t.impact}`;
+    }
+    return text.trim();
   }
 
   function toggleSpeech() {
@@ -817,6 +987,7 @@
     document.getElementById('tree-view').style.display = view === 'tree' ? 'block' : 'none';
     document.getElementById('timeline-view').style.display = view === 'timeline' ? 'flex' : 'none';
     if (view === 'timeline') renderTimeline();
+    else if (needCameraReset) { needCameraReset = false; resetCamera(); }
     else { applyCamera(); }
   }
 
@@ -978,8 +1149,8 @@
     closeResetModal();
     closeSheet();
     updateTreeAvailability();
-    if (currentView === 'timeline') renderTimeline();
-    resetCamera();
+    if (currentView === 'timeline') { renderTimeline(); needCameraReset = true; }
+    else { resetCamera(); needCameraReset = false; }
     showToast('↺ 已重置，重新开启人类文明探索！');
   }
 
@@ -1225,26 +1396,24 @@
      初始化
      ========================================= */
   function initTexts() {
+    const def = TREE_DEFS.find(d => d.id === currentTreeId) || TREE_DEFS[0];
     const names = META.initialUnlocked.map(i => TECHS[i].name).join('、');
     document.getElementById('reset-desc').textContent =
-      `将清空已解锁的科技记录，回到远古起点（${names}）。`;
+      `将清空当前「${def.label}」科技树的解锁记录，回到起点（${names}）。`;
     document.getElementById('preview-banner').textContent =
-      `👀 家长预览模式：已临时透视全部 ${TOTAL} 项科技，点击右上角 👀 恢复孩子进度`;
+      `👀 家长预览模式：已临时透视当前「${def.label}」全部 ${TOTAL} 项科技，点击右上角 👀 恢复孩子进度`;
   }
 
   function boot() {
-    loadProgress();
-    initTexts();
-    initCanvasSize();
-    initEraJump();
-    initTimelineFilters();
+    initTreeSwitcher();
     initTimelineDelegation();
     initGestures();
-    renderEraZones();
-    buildEdges();
-    buildNodes();
-    updateTreeAvailability();
-    resetCamera();
+    let initialTree = 'core';
+    try {
+      const saved = localStorage.getItem(SELECTED_TREE_KEY);
+      if (saved && TREE_DEFS.some(d => d.id === saved)) initialTree = saved;
+    } catch (e) { /* 忽略 */ }
+    switchTree(initialTree, true);
     window.addEventListener('resize', () => {
       if (currentView === 'tree') applyCamera();
     });
@@ -1252,7 +1421,7 @@
 
   // 暴露给 HTML 内联事件
   Object.assign(window, {
-    switchView, onParentPreviewClick, openParentVerify, closeParentVerify, submitParentVerify,
+    switchTree, switchView, onParentPreviewClick, openParentVerify, closeParentVerify, submitParentVerify,
     openResetModal, closeResetModal, confirmReset,
     zoomBy, focusNextAvailable, closeSheet, toggleSpeech, handleTechClick, byId,
     onSearchInput, toggleAvailOnly, setTimelineFilter, openNearbySheet, submitQuiz,
