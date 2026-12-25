@@ -3,8 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#FAF7F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="历史科技树" />
   <title>历史科技树 · 少年探索手账</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="style.css?v=ea397d11" />
 </head>
 <body>
 
@@ -125,13 +132,20 @@
     </div>
   </div>
 
-  <!-- 5. Toast & 庆祝粒子 -->
+  <!-- 6. 图片放大 Lightbox -->
+  <div class="img-lightbox" id="img-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" onclick="onLightboxBackdropClick(event)">
+    <button class="lightbox-close" type="button" aria-label="关闭预览" onclick="closeImgLightbox()">✕</button>
+    <img id="lightbox-img" src="" alt="" />
+    <div class="lightbox-caption" id="lightbox-caption"></div>
+  </div>
+
+  <!-- 7. Toast、阶段成就横幅 & 庆祝粒子 -->
   <div class="toast" id="toast"></div>
+  <div class="milestone-banner" id="milestone-banner" role="status" aria-live="polite"></div>
   <canvas id="confetti-canvas"></canvas>
 
-  <script src="data.js"></script>
-  <script src="data-core.js"></script>
-  <script src="data-civ2.js"></script>
-  <script src="app.js"></script>
+  <script>window.__ASSET_VER__={"data-core.js":"171cd6b0","data-civ2.js":"bf864222","data.js":"8c42b0c9"};</script>
+  <script src="data-core.js?v=171cd6b0"></script>
+  <script src="app.js?v=2de58607"></script>
 </body>
 </html>

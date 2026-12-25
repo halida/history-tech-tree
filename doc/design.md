@@ -30,7 +30,7 @@
              └─ data/techs-civ2.json → app/data-civ2.js  (window.TECH_DATA_CIV2, 文明2)
                     │
                     ▼
-             app/index.html + style.css + app.js（纯静态、相对路径、无外部 JS）
+             app/index.html + style.css + app.js + manifest.json（纯静态、相对路径、无外部 JS）
                     │
                     ├─ GitHub Pages (workflow 部署 app/)
                     └─ Cloudflare Pages 项目 history-tech-tree（wrangler 直传 app/）
@@ -41,12 +41,16 @@
 - 原型是单 HTML，用户要求沿用样式与玩法；无需 npm/构建工具，双击 `app/index.html` 即可使用，适合分享/部署给家长和孩子。
 - 全部数据预生成成三个 JS 全局变量，`file://` 和任意静态服务器都能直接加载，避免 `fetch` 的跨域/协议限制。
 - 没有外部 JS/CSS/字体/CDN，满足中国访问与离线需求；页面运行时零网络请求（只有点击文明百科/维基外链）。
-- 代价：`data.js` 约 4MB、完整版画布约 26 万像素高；通过按树拆分数据文件、`content-visibility`、DOM 复用与局部更新解决。
+- 代价：`data.js` 约 3.5MB、完整版画布约 8.9 万像素高；通过首屏按需动态加载（仅同步加载 `data-core.js`）、O(1) 选中高亮（`.has-selection` + 集合 diff）、`content-visibility`、事件委托与局部解锁更新解决。
+- 静态资源防缓存：`scripts/build.py` 按内容生成 8 位 hash，自动更新 `app/index.html` 中 `style.css` / `data-core.js` / `app.js` 的 `?v=<hash>` 及 `window.__ASSET_VER__`，供按需加载 `data-civ2.js` / `data.js` 时拼接版本参数。
+- 离线 PWA：`app/manifest.json` 与本地 `icon.svg` / `icon-192.png` / `icon-512.png`，支持添加到主屏幕（不引入外部资源）。
 
 ### 1.2 三棵树的数据组织
 
 - 三个数据文件由 `build.py` 用同一个 `finalize_tree()` 生成，共享同一套 schema 与前端渲染器：
   `meta / eras / categories / linkTypes / depTypeIndices / techs / links / linkNotes / linkNotesRaw`
+- 输出 `app/data*.js` 前自动剔除前端未使用字段（`countryZh` / `countryHistZh` / `type`）及空值键（`""` / `[]` / `None`）；`data/techs*.json` 仍保留本地生成供排查，但已加入 `.gitignore` 停止 Git 追踪。
+- 连线去重使用独立的 `seen_links: set[str]`，避免无 `note` 的重复边漏过。
 - 每个 tech 统一字段（缺失时用空值/空数组）：`id, idx, name, nameEn, subtitle, subtitleZh, icon, iconImg, img, year, yearLabel, yearShort, era, category, type, typeZh, fields, subfields, def, trouble, spark, sparkTitle, impact, impactTitle, unlockLines, quizHint, quizClue, wiki, wikiLabel, inventors, orgs, location, recognition, naturalOrigin, rawDate, rawDetail, x, y, quiz{clue,options,answer}`
 - 前端 `loadTreeData(treeId)` 整体替换当前树的 `DATA/TECHS/ERAS/CATEGORIES/LINKS/...` 等变量并重建树 DOM；不在每棵树里复制一套逻辑。
 - 每棵树独立进度 key；`scripts/build.py` 按树的尺寸生成 `meta.worldW/worldH/nodeW/nodeH/cols`，前端从 meta 读取，避免写死布局。
@@ -90,7 +94,7 @@
   - 发现原数据包中 industrial 时代图标文件名写成 `File:Industrial ...`，Wiki 实际为 `File:Industrial Revolution ...`，增加 `wiki_file_for_asset()` 映射，补齐 5 张分类图标（20/20）；
   - Fandom 对 `.png` URL 实际返回 WebP 字节（RIFF/WEBP）；脚本增加检测，若本机有 ImageMagick 则转换为真正的 PNG（否则原样保存也能被浏览器解码）；
   - 额外从 89 张原版插图生成 `thumbs/<id>.webp`（128×96，质量 82，共约 400KB），避免在科技树中加载 4.5MB 大图并使用旧 SVG 图标；
-  - 详情大图用原版 244×181 PNG（`object-fit: contain` 完整显示），档案展示 36×20 原版分类图标（`image-rendering: pixelated` 放大），英文原文进入「📚 原始资料（英文，来自文明百科）」折叠区。
+  - 详情大图由原版 244×181 PNG 经 `scripts/build.py` 转为高质量 WebP（`app/img/civ2/civilopedia/*.webp`, quality=88，4.4MB→1.6MB，`object-fit: contain` 完整显示），原始 `data/civ2/images/civilopedia/*.png` 保留不动；档案展示 36×20 原版分类图标（`image-rendering: pixelated` 放大），英文原文进入「📚 原始资料（英文，来自文明百科）」折叠区。
 - **旧的 SVG 图标如何处置**：原数据包自带 89 张 SVG 图标，第一版用于卡片与详情 hero；用户指出「图片应替换成原始图片」「缩图没更新」后，构建时不再复制 `icons/` 到 `app/img/civ2/`，节点、时间轴、关联 chip、详情标题统一走 `iconImg = img/civ2/thumbs/<id>.webp`，detail hero 走 `img = img/civ2/civilopedia/<id>.png`。保留 `data/civ2/icons/` 原始包内容但不用于前端展示。
 - **文明2分类**：数据包 5 类（academic/applied/military/economic/social）映射为 5 个分类色与 emoji；4 个时代单独配色（古代棕、文艺复兴蓝、工业红、现代青）。
 
@@ -99,12 +103,14 @@
 ### 3.1 状态与切换
 
 - 全局状态：`currentTreeId, savedUnlocked, isParentPreview, selectedNodeId, currentView, tlFilter, tlAvailOnly, tlQuery, focusedAvailId, currentSheetTech, sheetMode, verifyQuestion/Attempts/Turn, cam, dragState, pinchState, needCameraReset` 等。
-- `switchTree(treeId, force)`：
-  1. 关闭语音、清计时器、关闭验证/重置/底部抽屉、清除预览状态与选中态；
-  2. 保存 `kids_history_tech_tree_selected_v2`，`loadTreeData(treeId)` → `loadProgress()` → 更新切换栏、标题、搜索框 placeholder；
-  3. 重建画布尺寸、时代分区、连线、节点、时代跳转与时间轴筛选；
-  4. 重算可见状态并重置相机；若当前在时间轴视图，仅重渲列表并标记 `needCameraReset=true`，等切回树时再重置相机。
-- 启动：`initTreeSwitcher / initTimelineDelegation / initGestures`，读取上次选中树（默认 `core`），`switchTree(initial, true)`。
+- `switchTree(treeId, force)`（异步 + `switchSeq` 防竞态）：
+  1. 若目标树数据未加载，先经 `ensureTreeData(treeId)` 动态插入 `<script src="data-xxx.js?v=...">`（兼容 `file://`），加载期间 Toast 提示；
+  2. 关闭语音、清计时器、关闭验证/重置/Lightbox/底部抽屉、清除预览状态与选中态；
+  3. 保存 `kids_history_tech_tree_selected_v2`，`loadTreeData(treeId)` → `loadProgress()` → 更新切换栏、标题、搜索框 placeholder；
+  4. 重建画布尺寸、时代分区、连线、节点、时代跳转与时间轴筛选；
+  5. 重算可见状态并重置相机；若当前在时间轴视图，仅重渲列表并标记 `needCameraReset=true`，等切回树时再重置相机。
+- 交互增强：详情支持「🌳 在科技树中查看」联动定位、图片点击全屏 Lightbox、猜谜解锁时代/整树 100% 成就横幅与「✨ 新解锁」子科技标记、桌面快捷键（`Esc` 按优先级关闭弹窗/抽屉，`+`/`=`/`-` 缩放）。
+- 启动：`initTreeSwitcher / initNodesDelegation / initTimelineDelegation / initGestures / initKeyboardShortcuts`，读取上次选中树（默认 `core`），`switchTree(initial, true)`。
 - 防止切换树后旧闭包引用旧数组：所有渲染函数读的是模块级 `let` 变量（`TECHS/ERAS/LINKS/...`），切换时整体替换；DOM 节点数组 `nodeEls/edgeEls` 随树重建。
 
 ### 3.2 3 列布局与相机
@@ -116,7 +122,9 @@
   - 代价是完整版世界高约 89318px（约 890 行），依靠时代胶囊、🎯 聚焦、缩略时间轴和缩放找节点；时间轴视图承担全量检索。
 - 相机：`applyCamera()` 每次动态 clamp；`ww<=vw` 水平居中，`wh>vh` 限制上下边距（顶部最多 44px 留给时代胶囊栏）；时代跳转把该时代上部约 170px 置于视口中线；`focusNextAvailable` 循环遍历可探索项并保证缩放不低于 0.7。
 - 性能：
-  - `buildEdges/buildNodes` 只在切换树或重置时建 DOM；解锁只对状态或缺失前置数发生变化的节点重写 `innerHTML`；选中变化仅更新 class。
+  - `buildEdges/buildNodes` 只在切换树或重置时建 DOM；`#nodes-layer` 采用单一 click 事件委托；猜谜解锁调用 `updateTreeAvailabilityFor(techIdx)` 局部更新该节点及 `DEP_OUT` 邻居与相连边；切树/预览/重置仍走全量 `updateTreeAvailability()`。
+  - 选中高亮：给 `#canvas-world` 切换 `.has-selection` 类，由 CSS 自动淡出非高亮节点/边；JS 仅维护 `highlightedNodes` / `highlightedEdges` 集合做 O(1) 级增删；移除 `.edge-path` 全局 CSS `transition`，`#canvas-world` 使用 `translate3d(...) scale(...)` 与 `will-change: transform`。
+  - 音效：`playUnlockSound()` 复用模块级单例 `unlockAudioCtx`，挂起时先 `resume()`，避免泄漏 `AudioContext`。
   - 连线 4419 条在完整版中若全部实色会喧宾夺主：默认 `stroke-width:1.2; opacity:0.34`，两端解锁的边加深，选中因果链高亮其余淡出；祖先+后代超过 60 个时只高亮直接邻居（石器这类元老有 1800+ 后代，否则整屏变色）。
   - 数百个可探索节点不做无限脉冲动画，只有 🎯 聚焦的那一个加 `.focus-pulse`。
   - 时间轴卡片/间隔用 `content-visibility:auto; contain-intrinsic-size:auto ...` 减少 2655 项布局开销；每次筛选/搜索/切树重渲列表。

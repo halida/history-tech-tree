@@ -1,0 +1,27 @@
+{
+  "name": "历史科技树 · 少年探索手账",
+  "short_name": "历史科技树",
+  "description": "面向少年的离线历史科技树探索手账：核心100、文明2、完整版 2655 项科技。",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#FAF7F0",
+  "theme_color": "#FAF7F0",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

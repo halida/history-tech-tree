@@ -3,3 +3,6 @@ __pycache__/
 data/enriched/*.log
 *.tmp
 .DS_Store
+data/techs.json
+data/techs-core.json
+data/techs-civ2.json

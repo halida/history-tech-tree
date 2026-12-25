@@ -12,7 +12,9 @@ import hashlib
 import json
 import math
 import random
+import re
 import shutil
+import subprocess
 import sys
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
@@ -173,14 +175,16 @@ def finalize_tree(
     links = []
     link_notes = {}
     link_notes_raw = {}
+    seen_links: set[str] = set()
     for lr in link_rows:
         s, t = by_id.get(lr["source"]), by_id.get(lr["target"])
         if s is None or t is None or s == t:
             continue
         code = type_code.get(lr["type"], 0)
         key = f"{s}|{t}|{code}"
-        if key in link_notes:
+        if key in seen_links:
             continue
+        seen_links.add(key)
         links.append([s, t, code])
         if lr.get("note"):
             link_notes[key] = lr["note"].strip()
@@ -228,18 +232,106 @@ def finalize_tree(
         "depTypeIndices": dep_type_indices,
         "techs": recs,
         "links": links,
-        "linkNotes": link_notes,
         "linkNotesRaw": link_notes_raw,
     }
+    if link_notes:
+        out["linkNotes"] = link_notes
     dup_names = [nm for nm, c in Counter(t["name"] for t in recs).items() if c > 1]
     print(f"[{tree_id}] 节点 {len(recs)}，连线 {len(links)}，世界 {world_w}×{world_h}，"
           f"同名 {len(dup_names)}，剧透 {len(spoilers)}，初始：{[recs[i]['name'] for i in initial_idx]}")
     return out
 
 
+UNUSED_TECH_FIELDS = ("countryZh", "countryHistZh", "type")
+
+
+def slim_tech_record(t: dict) -> dict:
+    """剔除前端未使用字段及空值键（"" / [] / None），减小 data*.js 体积。"""
+    cleaned = {}
+    for k, v in t.items():
+        if k in UNUSED_TECH_FIELDS:
+            continue
+        if v is None or v == "" or v == []:
+            continue
+        cleaned[k] = v
+    return cleaned
+
+
+def slim_tree_payload(out: dict) -> dict:
+    slim = dict(out)
+    slim["techs"] = [slim_tech_record(t) for t in out["techs"]]
+    if not slim.get("linkNotes"):
+        slim.pop("linkNotes", None)
+    if not slim.get("linkNotesRaw"):
+        slim.pop("linkNotesRaw", None)
+    return slim
+
+
+def short_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+
+
+def convert_png_to_webp(src: Path, dst: Path, quality: int = 88) -> None:
+    """用 ImageMagick / cwebp 将原版 PNG 转为高质量 WebP，失败时回退复制原文件。"""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.which("magick"):
+        subprocess.run(
+            ["magick", str(src), "-quality", str(quality), str(dst)],
+            check=True,
+        )
+        return
+    if shutil.which("convert"):
+        subprocess.run(
+            ["convert", str(src), "-quality", str(quality), str(dst)],
+            check=True,
+        )
+        return
+    if shutil.which("cwebp"):
+        subprocess.run(
+            ["cwebp", "-quiet", "-q", str(quality), str(src), "-o", str(dst)],
+            check=True,
+        )
+        return
+    raise SystemExit("未找到 WebP 转换工具（magick / convert / cwebp）")
+
+
+def update_index_asset_versions(hashes: dict[str, str]) -> None:
+    index_path = APP / "index.html"
+    if not index_path.exists():
+        return
+    html = index_path.read_text()
+
+    def replace_attr(pattern: str, repl: str) -> None:
+        nonlocal html
+        new_html, n = re.subn(pattern, repl, html, count=1)
+        if n:
+            html = new_html
+
+    replace_attr(r'href="style\.css(?:\?v=[^"]*)?"', f'href="style.css?v={hashes["style.css"]}"')
+    replace_attr(r'src="data-core\.js(?:\?v=[^"]*)?"', f'src="data-core.js?v={hashes["data-core.js"]}"')
+    replace_attr(r'src="app\.js(?:\?v=[^"]*)?"', f'src="app.js?v={hashes["app.js"]}"')
+
+    ver_payload = json.dumps({
+        "data-core.js": hashes["data-core.js"],
+        "data-civ2.js": hashes["data-civ2.js"],
+        "data.js": hashes["data.js"],
+    }, separators=(",", ":"))
+    ver_tag = f'<script>window.__ASSET_VER__={ver_payload};</script>'
+    if re.search(r'<script>window\.__ASSET_VER__=.*?</script>', html):
+        html = re.sub(r'<script>window\.__ASSET_VER__=.*?</script>', ver_tag, html, count=1)
+    else:
+        html = html.replace(
+            f'<script src="data-core.js?v={hashes["data-core.js"]}"></script>',
+            f'{ver_tag}\n  <script src="data-core.js?v={hashes["data-core.js"]}"></script>',
+            1,
+        )
+    index_path.write_text(html)
+
+
 def write_tree(out: dict, json_path: Path, js_path: Path, global_name: str) -> None:
     json_path.write_text(json.dumps(out, ensure_ascii=False))
-    js = f"window.{global_name} = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    slim_out = slim_tree_payload(out)
+    js = f"window.{global_name} = " + json.dumps(slim_out, ensure_ascii=False, separators=(",", ":")) + ";\n"
     js_path.write_text(js)
 
 
@@ -449,12 +541,20 @@ def build_civ2() -> dict:
     techs = pack["technologies"]
     ids = {t["id"] for t in techs}
 
-    # 复制本地资源：原版 Civilopedia 插图 + 原版时代×分类图标 + 由原图生成的卡片缩图
+    # 复制本地资源：原版 Civilopedia 插图（转高质量 WebP）+ 原版时代×分类图标 + 卡片缩图
     dst_img = APP / "img" / "civ2"
     if dst_img.exists():
         shutil.rmtree(dst_img)
+    src_civ = CIV2 / "images" / "civilopedia"
+    dst_civ = dst_img / "civilopedia"
+    converted = 0
+    if src_civ.exists():
+        dst_civ.mkdir(parents=True, exist_ok=True)
+        for png in sorted(src_civ.glob("*.png")):
+            convert_png_to_webp(png, dst_civ / f"{png.stem}.webp", quality=88)
+            converted += 1
+        print(f"[civ2] 已转换 {converted} 张原版插图为 WebP (quality=88)")
     for sub_src, sub_dst in (
-        ("images/civilopedia", "civilopedia"),
         ("images/category_icons", "category"),
         ("thumbs", "thumbs"),
     ):
@@ -502,7 +602,7 @@ def build_civ2() -> dict:
         has_thumb = (CIV2 / "thumbs" / f"{src['id']}.webp").exists()
         thumb_icon = (
             f"img/civ2/thumbs/{src['id']}.webp" if has_thumb
-            else (f"img/civ2/civilopedia/{src['id']}.png" if has_civ_img else "")
+            else (f"img/civ2/civilopedia/{src['id']}.webp" if has_civ_img else "")
         )
         cat_icon_name = Path((src.get("assets") or {}).get("category_icon_local", "")).name
         has_cat_icon = bool(cat_icon_name) and (CIV2 / "images" / "category_icons" / cat_icon_name).exists()
@@ -532,7 +632,7 @@ def build_civ2() -> dict:
             "unlockLines": unlock_lines(src),
             "quizClue": clue,
             "quizHint": f"它属于「{src['category_zh']}」领域，是{src['epoch_zh']}时代的科技。",
-            "img": f"img/civ2/civilopedia/{src['id']}.png" if has_civ_img else "",
+            "img": f"img/civ2/civilopedia/{src['id']}.webp" if has_civ_img else "",
             "categoryIconImg": f"img/civ2/category/{cat_icon_name}" if has_cat_icon else "",
             "wiki": (src.get("assets") or {}).get("wiki_url", ""),
             "wikiLabel": "🌐 去文明百科看更多（英文）→",
@@ -587,6 +687,14 @@ def main() -> None:
     write_tree(core, ROOT / "data" / "techs-core.json", APP / "data-core.js", "TECH_DATA_CORE")
     civ2 = build_civ2()
     write_tree(civ2, ROOT / "data" / "techs-civ2.json", APP / "data-civ2.js", "TECH_DATA_CIV2")
+    hashes = {
+        name: short_hash(APP / name)
+        for name in ("style.css", "app.js", "data-core.js", "data-civ2.js", "data.js")
+        if (APP / name).exists()
+    }
+    if all(k in hashes for k in ("style.css", "app.js", "data-core.js", "data-civ2.js", "data.js")):
+        update_index_asset_versions(hashes)
+        print("资源版本 hash：", ", ".join(f"{k}={v}" for k, v in hashes.items()))
     print("完成：app/data.js / data-core.js / data-civ2.js")
 
 

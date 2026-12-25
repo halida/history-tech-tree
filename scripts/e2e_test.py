@@ -207,7 +207,24 @@ def main():
 
     def switch_tree(tree_id):
         wd.exec(f"document.querySelector('.tree-tab[data-tree=\"{tree_id}\"]').click(); return 1;")
-        time.sleep(0.45 if tree_id != "full" else 0.9)
+        res = wd.exec_async(r"""
+          const done = arguments[arguments.length - 1];
+          const target = arguments[0];
+          const t0 = Date.now();
+          (function check() {
+            const tab = document.querySelector('.tree-tab.active');
+            const nodes = document.querySelectorAll('.tech-node').length;
+            const gmap = { core: 'TECH_DATA_CORE', civ2: 'TECH_DATA_CIV2', full: 'TECH_DATA' };
+            if (tab && tab.dataset.tree === target && window[gmap[target]] && nodes > 0) {
+              return done({ ok: true, ms: Date.now() - t0, nodes });
+            }
+            if (Date.now() - t0 > 30000) return done({ ok: false, error: 'switch timeout', target });
+            setTimeout(check, 50);
+          })();
+        """, tree_id)
+        if not res or not res.get("ok"):
+            raise RuntimeError(f"switch_tree({tree_id}) failed: {res}")
+        time.sleep(0.25 if tree_id != "full" else 0.45)
 
     def counts():
         return wd.exec(COUNTS_JS)
@@ -253,6 +270,8 @@ def main():
         load = wd.exec_async(WAIT_LOAD)
         print("load:", load, flush=True)
         check("页面加载完成（默认核心100）", isinstance(load, dict) and load.get("nodes") == 100, str(load))
+        lazy_init = wd.exec("return {core: !!window.TECH_DATA_CORE, civ2: !!window.TECH_DATA_CIV2, full: !!window.TECH_DATA, ver: window.__ASSET_VER__ || null};")
+        check("首屏按需加载：未加载 window.TECH_DATA / TECH_DATA_CIV2", lazy_init["core"] and not lazy_init["civ2"] and not lazy_init["full"] and isinstance(lazy_init["ver"], dict), str(lazy_init))
         c = counts()
         print("core counts:", c, flush=True)
         check("默认选中核心100，进度 3/100", c["tree"] == "core" and c["progress"] == "3/100" and c["title"] == "历史科技树 · 核心100", str({k: c[k] for k in ("tree", "progress", "title")}))
@@ -292,6 +311,14 @@ def main():
         check("核心100：进度写入独立 localStorage", bool(cd["coreStore"]) and "unlocked" in cd["coreStore"], str(cd["coreStore"])[:50])
         wd.shot(shots / "desktop_02_core_detail.png")
 
+        # 图片 Lightbox 开关与 Escape 快捷键
+        lb_open = wd.exec("const img = document.querySelector('.detail-img'); if (!img) return {noImg: true}; img.click(); return {show: document.getElementById('img-lightbox').classList.contains('show'), src: document.getElementById('lightbox-img').getAttribute('src')};")
+        check("详情图片点击打开 Lightbox", bool(lb_open.get("show")) and bool(lb_open.get("src")), str(lb_open))
+        wd.exec("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1;")
+        time.sleep(0.12)
+        lb_after_esc = wd.exec("return {lb: document.getElementById('img-lightbox').classList.contains('show'), sheet: document.getElementById('bottom-sheet').classList.contains('open')};")
+        check("Esc 优先关闭 Lightbox（不误关抽屉）", (not lb_after_esc["lb"]) and lb_after_esc["sheet"], str(lb_after_esc))
+
         # 朗读逻辑（模拟语音引擎，校验 iOS 关键行为：空闲不 cancel、首句同步 speak、分句读完恢复、可中途停止）
         speech_setup = wd.exec(r"""
           try {
@@ -319,12 +346,13 @@ def main():
         sp3 = wd.exec("document.getElementById('btn-speech').click(); return {calls:window.__scalls.slice(), text:document.getElementById('btn-speech').textContent};")
         check("朗读：朗读中再点会 cancel 并停止", sp3["calls"].count("cancel") == 1 and sp3["text"] == "🔊 朗读这段科技故事", str(sp3)[:120])
 
-        wd.exec("document.querySelector('#sh-body .rel-chip.wide').click(); return 1;")
+        wd.exec("document.querySelector('#sh-body .rel-chip.wide:not(.locate-btn)').click(); return 1;")
         time.sleep(0.35)
         near = wd.exec("return {title: document.getElementById('sh-title').textContent, items: document.querySelectorAll('.nearby-item').length, current: document.querySelectorAll('.nearby-item.current').length};")
         check("核心100：相近年份对照 5 项", near["items"] == 5 and near["current"] == 1 and near["title"] == "相近年份科技对照", str(near))
-        wd.exec("closeSheet(); return 1;")
+        wd.exec("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1;")
         time.sleep(0.2)
+        check("Esc 关闭底部抽屉", not wd.exec("return document.getElementById('bottom-sheet').classList.contains('open');"))
 
         # 核心100：时间轴
         wd.exec("document.getElementById('tab-timeline').click(); return 1;")
@@ -358,8 +386,19 @@ def main():
         wd.exec("document.querySelector('#tl-filters [data-filter=all]').click(); return 1;")
         time.sleep(0.2)
 
+        # 时间轴 → 详情 → 「在科技树中查看」联动定位
+        wd.exec("document.querySelector('.tl-card:not(.tl-locked):not(.tl-avail)').click(); return 1;")
+        time.sleep(0.3)
+        wd.exec("const btn = document.querySelector('#sh-body .locate-btn'); if (btn) btn.click(); return 1;")
+        time.sleep(0.3)
+        loc_state = wd.exec("return {treeVisible: document.getElementById('tree-view').style.display !== 'none', sheetOpen: document.getElementById('bottom-sheet').classList.contains('open'), hasSel: document.getElementById('canvas-world').classList.contains('has-selection'), selCount: document.querySelectorAll('.tech-node.selected').length};")
+        check("详情「在科技树中查看」联动切回并高亮", loc_state["treeVisible"] and not loc_state["sheetOpen"] and loc_state["hasSel"] and loc_state["selCount"] == 1, str(loc_state))
+        wd.exec("document.getElementById('tab-timeline').click(); return 1;")
+        time.sleep(0.25)
+
         # ================= 文明2 =================
         switch_tree("civ2")
+        check("切到文明2后按需加载 TECH_DATA_CIV2", wd.exec("return !!window.TECH_DATA_CIV2;"))
         cc = counts()
         print("civ2 counts:", cc, flush=True)
         check("切换到文明2：89 节点 / 158 连线 / 进度 3/89", cc["tree"] == "civ2" and cc["nodes"] == 89 and cc["edges"] == 158 and cc["progress"] == "3/89", str({k: cc[k] for k in ("tree", "nodes", "edges", "progress")}))
@@ -405,22 +444,35 @@ def main():
           };
         """)
         check("文明2：答对解锁 → 4/89 并进入详情", cvd["progress"] == "4/89" and cvd["title"] == civ_quiz["name"], str({k: cvd[k] for k in ("progress", "title")}))
-        check("文明2：详情为历史小传/在文明2里 + 原版 Civilopedia 插图", any("历史小传" in b for b in cvd["boxes"]) and any("在文明2里" in b for b in cvd["boxes"]) and cvd["art"] and cvd["art"]["w"] > 0 and "civilopedia" in cvd["art"]["src"], str(cvd["art"]))
+        check("文明2：详情为历史小传/在文明2里 + 原版 Civilopedia 插图", any("历史小传" in b for b in cvd["boxes"]) and any("在文明2里" in b for b in cvd["boxes"]) and cvd["art"] and cvd["art"]["w"] == 244 and cvd["art"]["src"].endswith(".webp") and "civilopedia" in cvd["art"]["src"], str(cvd["art"]))
         check("文明2：原始英文 Civilopedia 原文与分类图标已接入", cvd["raw"] and "文明百科" in cvd["rawSummary"] and "Civilopedia" in cvd["rawEn"] and cvd["catIcon"], str({k: cvd[k] for k in ("rawSummary", "rawEn", "catIcon")}))
         check("文明2：档案为文明2科技并保存独立进度", "文明2科技" in cvd["archiveText"] and bool(cvd["store"]), cvd["archiveText"][:80])
         wd.shot(shots / "desktop_04_civ2_detail.png")
-        wd.exec("document.querySelector('#sh-body .rel-chip.wide').click(); return 1;")
+        wd.exec("document.querySelector('#sh-body .rel-chip.wide:not(.locate-btn)').click(); return 1;")
         time.sleep(0.35)
         cnear = wd.exec("return {title: document.getElementById('sh-title').textContent, sub: document.getElementById('sh-sub').textContent, items: document.querySelectorAll('.nearby-item').length, labels: [...document.querySelectorAll('.nearby-item span')].map(s=>s.textContent)};")
         check("文明2：相邻科技对照（层级/时代标签）", cnear["title"] == "相邻科技对照" and cnear["items"] == 5 and any(("层" in x or "时代" in x or "当前节点" in x) for x in cnear["labels"]), str(cnear))
         wd.exec("closeSheet(); return 1;")
         time.sleep(0.2)
 
+        # 文明2：未解锁科技的「相邻科技」不剧透科技名
+        civ_locked_info = wd.exec(r"""
+          const el = document.querySelector('.tech-node.locked');
+          const id = el.dataset.id;
+          const tech = window.TECH_DATA_CIV2.techs.find(t => t.id === id);
+          openNearbySheet(id);
+          return { id, name: tech.name, sub: document.getElementById('sh-sub').textContent };
+        """)
+        check("文明2：未解锁「相邻科技」副标题不剧透名称", civ_locked_info["name"] not in civ_locked_info["sub"], str(civ_locked_info))
+        wd.exec("closeSheet(); return 1;")
+        time.sleep(0.2)
+
         # ================= 完整版 =================
         switch_tree("full")
+        check("切到完整版后按需加载 TECH_DATA", wd.exec("return !!window.TECH_DATA;"))
         fc = counts()
         print("full counts:", fc, flush=True)
-        check("切换到完整版：2655 节点 / 4419 连线 / 进度 3/2655", fc["tree"] == "full" and fc["nodes"] == 2655 and fc["edges"] == 4419 and fc["progress"] == "3/2655", str({k: fc[k] for k in ("tree", "nodes", "edges", "progress")}))
+        check("切换到完整版：2655 节点 / 4418 连线 / 进度 3/2655", fc["tree"] == "full" and fc["nodes"] == 2655 and fc["edges"] == 4418 and fc["progress"] == "3/2655", str({k: fc[k] for k in ("tree", "nodes", "edges", "progress")}))
         check("完整版：世界 564×89318、3 列、初始可探索 381", fc["world"] == ["564px", "89318px"] and fc["colStats"]["maxPerRow"] <= 3 and fc["available"] == 381, str({k: fc[k] for k in ("world", "colStats", "available")}))
         wd.shot(shots / "desktop_05_full.png")
         # 完整版：猜题解锁
