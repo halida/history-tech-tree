@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+data/enriched/*.log
+*.tmp
+.DS_Store

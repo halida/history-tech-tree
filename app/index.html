@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>历史科技树 · 少年探索手账</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- 1. 紧凑顶部导航栏 -->
+  <header class="top-nav">
+    <div class="progress-pill" id="progress-pill" title="已解锁科技进度">
+      <span class="dot"></span>
+      <span id="progress-text">0/0</span>
+    </div>
+
+    <div class="seg-control">
+      <button class="seg-btn active" id="tab-tree" onclick="switchView('tree')">🌳 科技树</button>
+      <button class="seg-btn" id="tab-timeline" onclick="switchView('timeline')">⏳ 时间轴</button>
+    </div>
+
+    <div class="nav-icons">
+      <button class="icon-btn" id="btn-eye" title="家长预览（透视全部）" onclick="toggleParentPreview()">👀</button>
+      <button class="icon-btn" title="重置进度" onclick="openResetModal()">↺</button>
+    </div>
+  </header>
+
+  <div class="preview-banner" id="preview-banner">
+    👀 家长预览模式：已临时透视全部科技，点击右上角 👀 恢复孩子进度
+  </div>
+
+  <!-- 2. 主舞台 -->
+  <main class="stage">
+    <!-- 竖向科技树视图 -->
+    <div id="tree-view">
+      <div class="era-jump" id="era-jump"></div>
+
+      <div id="canvas-world">
+        <div id="era-zones-layer"></div>
+        <svg id="edges-svg"></svg>
+        <div id="nodes-layer"></div>
+      </div>
+
+      <div class="fab-group">
+        <button class="fab-btn" title="放大" onclick="zoomBy(0.16)">＋</button>
+        <button class="fab-btn" title="缩小" onclick="zoomBy(-0.16)">－</button>
+        <button class="fab-btn target-btn" title="定位到可探索科技" onclick="focusNextAvailable()">🎯</button>
+      </div>
+    </div>
+
+    <!-- 时间轴视图 -->
+    <div id="timeline-view">
+      <div class="tl-head">
+        <div class="tl-search-row">
+          <input id="tl-search" class="tl-search" type="search" autocomplete="off"
+                 placeholder="🔍 搜索科技名称、年份、发明家…" oninput="onSearchInput()" />
+          <button class="filter-pill avail-toggle" id="tl-avail-toggle" onclick="toggleAvailOnly()">✨ 可探索</button>
+        </div>
+        <div class="tl-filters" id="tl-filters"></div>
+      </div>
+      <div class="tl-scroll" id="tl-scroll">
+        <div class="tl-result-note" id="tl-result-note"></div>
+        <div class="tl-list" id="tl-list"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 3. 底部抽屉（详情 / 猜谜挑战 / 相近年份） -->
+  <div class="sheet-backdrop" id="sheet-backdrop" onclick="closeSheet()"></div>
+  <section class="bottom-sheet" id="bottom-sheet">
+    <div class="sheet-handle-wrap" onclick="closeSheet()">
+      <div class="sheet-handle"></div>
+    </div>
+    <div class="sheet-header">
+      <div class="sheet-title-group">
+        <div class="sheet-icon" id="sh-icon">✨</div>
+        <div style="min-width:0;">
+          <div class="sheet-title" id="sh-title">标题</div>
+          <div class="sheet-subtitle" id="sh-sub">副标题</div>
+        </div>
+      </div>
+      <button class="sheet-close" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="sheet-body" id="sh-body"></div>
+  </section>
+
+  <!-- 4. 重置确认弹窗 -->
+  <div class="modal-mask" id="reset-modal">
+    <div class="modal-card">
+      <div style="font-size:34px; margin-bottom:8px;">↺</div>
+      <h3 style="font-size:17px; margin-bottom:6px;">重新开始探索？</h3>
+      <p style="font-size:13px; color:var(--text-muted); line-height:1.5;" id="reset-desc">
+        将清空已解锁的科技记录，回到远古起点。
+      </p>
+      <div class="btn-row">
+        <button onclick="closeResetModal()">取消</button>
+        <button class="danger" onclick="confirmReset()">确定重置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Toast & 庆祝粒子 -->
+  <div class="toast" id="toast"></div>
+  <canvas id="confetti-canvas"></canvas>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
