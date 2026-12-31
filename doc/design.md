@@ -177,7 +177,8 @@
   4. 文本按标点拆成 ≤60 字短句逐条朗读（`splitSpeechText`），每句只放一个 utterance，`onend` 接下一句，规避 iOS 长句截断/中段静音；保留 utterance 引用防止 GC 丢失 `end` 事件；`speechToken` 代际号丢弃旧事件；
   5. 看门狗：3 秒内没有触发 `onstart` 判定未能开始，`stopSpeech()` 恢复按钮并 Toast 提示检查静音键/音量/系统中中文语音；成功 `onstart` 后清除计时器；
   6. 用户中途点「停止」才 cancel 当前朗读；关闭/切换详情会 stop 当前朗读并重置 UI。
-- 测试：`e2e_test.py` 注入模拟语音引擎校验「首句同步 speak 且空闲不 cancel」「拆句读完自动恢复按钮」「朗读中可 cancel 停止」，3 项检查全部通过（总计 74 项）。
+- 静音开关根因（iPhone Chrome / iOS 27 实测）：`speechSynthesis` 在 iOS 上走 ambient 音频通道，侧边静音开关打开时被静音；Safari 可用 `navigator.audioSession.type='playback'` 切到 playback 通道，但 iOS Chrome（WKWebView）没有 `navigator.audioSession`，原代码的 try/catch 直接跳过，因此静音开关下无声、去掉静音即可朗读。修复：`unlockIOSAudio()` 在点击手势同步执行——有 `navigator.audioSession` 时设为 `playback`，同时 iPhone/iPad 上复用播放一段 100ms 静音 WAV 的 `<audio loop>`（非 muted，volume=0.01）并 `resume()` 一个共享 `AudioContext`，把 WKWebView 音频会话切到 playback 通道；停止/读完时暂停该静音音频。
+- 测试：`e2e_test.py` 注入模拟语音引擎校验「首句同步 speak 且空闲不 cancel」「拆句读完自动恢复按钮」「朗读中可 cancel 停止」「iOS Chrome 无 audioSession 时同步播放静音音频切 playback 并继续朗读」，4 项检查全部通过（总计 83 项）。
 
 ## 4. 部署与访问设计
 
@@ -198,7 +199,7 @@
 
 - 工具：`scripts/e2e_test.py` 直接通过 chromedriver 的 WebDriver HTTP 协议驱动系统 Chromium（不依赖 Selenium/Playwright）；启动本地 `http.server` 服务 `app/`；截图输出到 `--shots`。
 - 视口：桌面 1440×900，手机 390×844（`Emulation.setDeviceMetricsOverride`）。
-- 当前 **74 项通过**，覆盖：
+- 当前 **83 项通过**，覆盖：
   1. 默认核心100：100 节点/161 连线/7 时代/每行≤3 列/初始 3、可探索 5；🎯；猜题→答错提示→答对→4/100 详情→独立 localStorage→相近年份；朗读模拟引擎（首句同步 speak 且空闲不 cancel、分句读完恢复、中途取消）；时间轴 100 项/8 筛选/搜索望远镜/只看可探索/信息时代 18 项。
   2. 文明2：89 节点/158 连线/4 时代/5 筛选/现代 28 项/0 间隔；切换保留时间轴视图；缩图来自 `img/civ2/thumbs/*.webp`（naturalWidth 128）；猜题→4/89；详情原版 Civilopedia 插图（naturalWidth 244）、`历史小传`/`在文明2里`、原版分类图标、英文 Civilopedia 折叠区；相邻科技对照「同层/早/晚」。
   3. 完整版：2655 节点/4419 连线/3 列/世界 564×89318/初始 381；猜题→4/2655、详情四段+图片+档案+原始英文资料；时间轴 2655 项/8 筛选/214 间隔/搜索/只看可探索/信息时代 305 项。

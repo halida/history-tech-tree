@@ -346,6 +346,33 @@ def main():
         sp3 = wd.exec("document.getElementById('btn-speech').click(); return {calls:window.__scalls.slice(), text:document.getElementById('btn-speech').textContent};")
         check("朗读：朗读中再点会 cancel 并停止", sp3["calls"].count("cancel") == 1 and sp3["text"] == "🔊 朗读这段科技故事", str(sp3)[:120])
 
+        # iOS Chrome 无 navigator.audioSession 时，点击朗读需同步播放静音 <audio> 切到 playback 通道（绕过静音拨片）
+        ios_unlock = wd.exec(r"""
+          const out = {};
+          try {
+            if (navigator.audioSession) { try { delete navigator.audioSession; } catch (e) {} }
+            Object.defineProperty(navigator, 'audioSession', { value: undefined, configurable: true });
+            Object.defineProperty(navigator, 'platform', { value: 'iPhone', configurable: true });
+            window.__unlockPlays = 0;
+            HTMLMediaElement.prototype.play = function () { window.__unlockPlays++; return Promise.resolve(); };
+            window.__scalls = [];
+            const b = document.getElementById('btn-speech');
+            b.click();
+            const audio = document.querySelector('audio[data-speech-unlock]');
+            out.plays = window.__unlockPlays;
+            out.hasAudio = !!audio;
+            out.loop = !!(audio && audio.loop);
+            out.src = !!(audio && audio.src.indexOf('data:audio/wav') === 0);
+            out.speaks = window.__scalls.filter(x => x.indexOf('speak:') === 0).length;
+            out.text = b.textContent;
+          } catch (e) { out.err = String(e); }
+          return out;
+        """)
+        check("朗读：iOS Chrome 静音开关下同步播放静音音频切 playback 并继续朗读", ios_unlock.get("plays", 0) >= 1 and ios_unlock.get("hasAudio") and ios_unlock.get("loop") and ios_unlock.get("src") and ios_unlock.get("speaks", 0) >= 1, str(ios_unlock))
+        wd.exec("document.getElementById('btn-speech').click(); return 1;")
+        time.sleep(0.05)
+        wd.exec("Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64', configurable: true }); return 1;")
+
         wd.exec("document.querySelector('#sh-body .rel-chip.wide:not(.locate-btn)').click(); return 1;")
         time.sleep(0.35)
         near = wd.exec("return {title: document.getElementById('sh-title').textContent, items: document.querySelectorAll('.nearby-item').length, current: document.querySelectorAll('.nearby-item.current').length};")

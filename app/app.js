@@ -1164,6 +1164,62 @@
   let speechTimer = null;
   let cachedVoices = [];
   const liveUtterances = new Set();
+  let speechUnlockEl = null;
+  let speechAudioCtx = null;
+  // 100ms 静音 WAV（8kHz 8-bit mono）：用 <audio> 把 iOS WKWebView 的音频会话切到 playback 通道
+  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+
+  function isIOSDevice() {
+    try {
+      const p = navigator.platform || '';
+      if (/iP(hone|ad|od)/.test(p)) return true;
+      return p === 'MacIntel' && navigator.maxTouchPoints > 1;
+    } catch (e) { return false; }
+  }
+
+  // 静音拨片根因：iOS 上 speechSynthesis 走 ambient 通道，静音开关会把它静音；
+  // Safari 有 navigator.audioSession 可以切 playback，但 iOS Chrome/WKWebView 没有该 API。
+  // 在点击手势里同步播放一段静音 <audio> + 唤醒 AudioContext，把页面音频会话切到 playback 通道。
+  function unlockIOSAudio() {
+    try {
+      if (navigator.audioSession && 'type' in navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch (e) { /* 忽略 */ }
+    if (!isIOSDevice()) return;
+    try {
+      if (!speechUnlockEl) {
+        const el = document.createElement('audio');
+        el.setAttribute('data-speech-unlock', '1');
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
+        el.preload = 'auto';
+        el.loop = true;
+        el.volume = 0.01; // 样本本身是静音，保留非零音量避免被当成 muted 走 ambient
+        el.src = SILENT_WAV_DATA_URI;
+        el.style.display = 'none';
+        document.body.appendChild(el);
+        speechUnlockEl = el;
+      }
+      const p = speechUnlockEl.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) { /* 忽略 */ }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        if (!speechAudioCtx || speechAudioCtx.state === 'closed') speechAudioCtx = new AC();
+        if (speechAudioCtx.state === 'suspended') {
+          const p = speechAudioCtx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function pauseSpeechUnlock() {
+    try {
+      if (speechUnlockEl && !speechUnlockEl.paused) speechUnlockEl.pause();
+    } catch (e) { /* 忽略 */ }
+  }
 
   function speechText(t) {
     let text = `${t.name}，${t.yearLabel}。${t.def} `;
@@ -1240,10 +1296,8 @@
     if (isSpeaking) { stopSpeech(); return; }
     if (!currentSheetTech) return;
 
-    // iOS 提示音开关可能让 WebSpeech 静音：支持时切到 playback 音频会话
-    try {
-      if (navigator.audioSession && 'type' in navigator.audioSession) navigator.audioSession.type = 'playback';
-    } catch (e) { /* 忽略 */ }
+    // iOS 静音开关可能让 WebSpeech 静音：同步把手势内的音频会话切到 playback
+    unlockIOSAudio();
 
     refreshSpeechVoices();
     // 页面切后台后 iOS 可能把引擎留在 paused，先同步恢复
@@ -1319,6 +1373,7 @@
     speechChunks = [];
     speechIndex = 0;
     liveUtterances.clear();
+    pauseSpeechUnlock();
     updateSpeechButton(false);
     if (failed) showToast('朗读出错，请稍后再试');
   }
@@ -1331,6 +1386,7 @@
     speechChunks = [];
     speechIndex = 0;
     liveUtterances.clear();
+    pauseSpeechUnlock();
     const synth = window.speechSynthesis;
     // 关键：只在确实有朗读在进行时才 cancel；空闲时 cancel 会毒化 iOS 的下一次 speak
     if (synth && (wasActive || synth.speaking || synth.pending)) {
