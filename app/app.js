@@ -901,7 +901,9 @@
       ? '⏳ 查看与它相邻的科技'
       : `⏳ 查看「${esc(tech.yearShort)}」前后相近年份的科技`;
 
+    const speechHintHtml = isIOSDevice() ? '<div class="speech-hint">请取消静音</div>' : '';
     document.getElementById('sh-body').innerHTML = `
+      ${speechHintHtml}
       <button class="speech-btn" id="btn-speech" onclick="toggleSpeech()">🔊 朗读这段科技故事</button>
       ${heroHtml}
       ${storyBoxes.join('')}

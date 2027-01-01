@@ -971,6 +971,14 @@ button { font-family: inherit; }
 }
 
 /* 手账内容卡片 */
+.speech-hint {
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin: 0 0 5px;
+}
+
 .speech-btn {
   width: 100%;
   padding: 11px;
