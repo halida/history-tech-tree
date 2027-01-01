@@ -971,17 +971,9 @@ button { font-family: inherit; }
 }
 
 /* 手账内容卡片 */
-.speech-hint {
-  text-align: center;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-muted);
-  margin: 0 0 5px;
-}
-
 .speech-btn {
   width: 100%;
-  padding: 11px;
+  padding: 8px 11px;
   border-radius: 13px;
   border: 1.5px solid var(--era-recent);
   background: var(--era-recent-bg, #E5F5F6);
@@ -990,10 +982,22 @@ button { font-family: inherit; }
   font-weight: 800;
   cursor: pointer;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 1px;
   flex-shrink: 0;
+}
+
+.speech-hint {
+  font-size: 9px;
+  line-height: 1.1;
+  font-weight: 400;
+  color: #999999;
+}
+
+.speech-btn.speaking .speech-hint {
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .speech-btn.speaking {

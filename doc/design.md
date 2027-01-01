@@ -178,7 +178,7 @@
   5. 看门狗：3 秒内没有触发 `onstart` 判定未能开始，`stopSpeech()` 恢复按钮并 Toast 提示检查静音键/音量/系统中中文语音；成功 `onstart` 后清除计时器；
   6. 用户中途点「停止」才 cancel 当前朗读；关闭/切换详情会 stop 当前朗读并重置 UI。
 - 静音开关根因（iPhone Chrome / iOS 27 实测）：`speechSynthesis` 在 iOS 上走 ambient 音频通道，侧边静音开关打开时被静音；Safari 可用 `navigator.audioSession.type='playback'` 切到 playback 通道，但 iOS Chrome（WKWebView）没有 `navigator.audioSession`，原代码的 try/catch 直接跳过，因此静音开关下无声、去掉静音即可朗读。修复：`unlockIOSAudio()` 在点击手势同步执行——有 `navigator.audioSession` 时设为 `playback`，同时 iPhone/iPad 上复用播放一段 100ms 静音 WAV 的 `<audio loop>`（非 muted，volume=0.01）并 `resume()` 一个共享 `AudioContext`，把 WKWebView 音频会话切到 playback 通道；停止/读完时暂停该静音音频。
-- 实测该静音音频方案在用户 iPhone Chrome（iOS 27）仍未绕过静音开关，暂停继续攻克；当前改为在 iPhone/iPad 上于朗读按钮上方显示小字「请取消静音」提示用户关掉侧边静音开关（`.speech-hint`，`isIOSDevice()` 判断）。
+- 实测该静音音频方案在用户 iPhone Chrome（iOS 27）仍未绕过静音开关，暂停继续攻克；当前改为在 iPhone/iPad 上于朗读按钮内（主文案下方）显示灰色极小字「请取消静音」提示用户关掉侧边静音开关（`.speech-hint`，`isIOSDevice()` 判断；`updateSpeechButton` 只更新 `.speech-label`，保留提示）。
 - 测试：`e2e_test.py` 注入模拟语音引擎校验「首句同步 speak 且空闲不 cancel」「拆句读完自动恢复按钮」「朗读中可 cancel 停止」「iOS Chrome 无 audioSession 时同步播放静音音频切 playback 并继续朗读」，以及 iPhone 详情显示「请取消静音」，全部通过（总计 84 项）。
 
 ## 4. 部署与访问设计

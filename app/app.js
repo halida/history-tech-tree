@@ -901,10 +901,11 @@
       ? '⏳ 查看与它相邻的科技'
       : `⏳ 查看「${esc(tech.yearShort)}」前后相近年份的科技`;
 
-    const speechHintHtml = isIOSDevice() ? '<div class="speech-hint">请取消静音</div>' : '';
+    const speechHintHtml = isIOSDevice() ? '<span class="speech-hint">请取消静音</span>' : '';
     document.getElementById('sh-body').innerHTML = `
-      ${speechHintHtml}
-      <button class="speech-btn" id="btn-speech" onclick="toggleSpeech()">🔊 朗读这段科技故事</button>
+      <button class="speech-btn" id="btn-speech" onclick="toggleSpeech()">
+        <span class="speech-label">🔊 朗读这段科技故事</span>${speechHintHtml}
+      </button>
       ${heroHtml}
       ${storyBoxes.join('')}
       ${unlockHtml}
@@ -1286,7 +1287,10 @@
     const btn = document.getElementById('btn-speech');
     if (!btn) return;
     btn.classList.toggle('speaking', !!speaking);
-    btn.textContent = speaking ? '⏹️ 停止朗读' : '🔊 朗读这段科技故事';
+    const label = btn.querySelector('.speech-label');
+    const text = speaking ? '⏹️ 停止朗读' : '🔊 朗读这段科技故事';
+    if (label) label.textContent = text;
+    else btn.textContent = text;
   }
 
   function toggleSpeech() {
